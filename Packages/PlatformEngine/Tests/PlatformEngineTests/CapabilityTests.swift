@@ -332,7 +332,8 @@ struct CapabilityTests {
                 .write(to: worktree.appendingPathComponent("tiny.test.js"), atomically: true, encoding: .utf8)
             let (passed, log) = await passes(CommandSpec(id: "npm-test", executable: npm, arguments: ["test"], timeoutSeconds: 300),
                                              path: (npm as NSString).deletingLastPathComponent + ":" + ShellEnvironment.systemPATH)
-            #expect(passed && log.contains("# pass 1"), "\(log)")
+            // Node's TAP reporter says "# pass 1", its spec reporter (newer Node's default) "ℹ pass 1".
+            #expect(passed && (log.contains("# pass 1") || log.contains("ℹ pass 1")), "\(log)")
         }
     }
 

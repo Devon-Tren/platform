@@ -346,6 +346,8 @@ public enum Screenshots {
           port=""
           for _ in $(seq 1 60); do
             candidate=$((4300 + RANDOM % 1600))
+            # Chrome refuses to load 5060 and 5061 (SIP), the only ports it blocks in this range.
+            case "$candidate" in 5060|5061) continue ;; esac
             if ! (exec 3<>"/dev/tcp/127.0.0.1/$candidate") 2>/dev/null; then port=$candidate; break; fi
           done
           [ -z "$port" ] && { echo "No free port for the dev server."; exit 1; }

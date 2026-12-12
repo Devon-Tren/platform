@@ -112,6 +112,15 @@ struct ScreenshotTests {
         #expect(workspace.setup.map(\.id) == ["install"] && workspace.verification.map(\.id) == ["build"])
     }
 
+    /// The dev server's port is picked at random from 4300–5899, where Chrome refuses 5060 and 5061 (ERR_UNSAFE_PORT):
+    /// one of those made `browse` and the pictures fail now and then (seen as a flaky `browse` test).
+    @Test func theDevServerNeverGetsAPortChromeRefuses() throws {
+        let script = Screenshots.webHelperScript
+        let pick = try #require(script.range(of: "candidate=$((4300 + RANDOM % 1600))"))
+        let skip = try #require(script.range(of: #"case "$candidate" in 5060|5061) continue ;; esac"#))
+        #expect(pick.upperBound < skip.lowerBound)
+    }
+
     @Test(.enabled(if: Screenshots.browser() != nil, "needs Chrome, Chromium, Edge, Brave or Playwright's browser"))
     func theWebHelperServesThePagesShootsThemAndLeavesNothingRunning() async throws {
         let support = try folder("screens-support")

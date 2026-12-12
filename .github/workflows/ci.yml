@@ -38,7 +38,9 @@ jobs:
 
       - name: PlatformEngine tests
         # Stand-in CLIs, real git and sandbox-exec; no agent accounts needed. Live tests skip without their variables.
-        run: swift test --package-path Packages/PlatformEngine
+        # One test at a time: many tests wait on real processes and clocks (a usage limit that lifts after seconds, a
+        # 20-second git timeout), and a small hosted runner running them all at once misses those windows.
+        run: swift test --package-path Packages/PlatformEngine --no-parallel
 
       - name: Build the macOS app
         run: |
