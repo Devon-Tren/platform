@@ -1,0 +1,454 @@
+#if DEBUG
+import AppKit
+import SwiftUI
+import PlatformKit
+import PlatformEngine
+
+/// Debug builds only: with PLATFORM_SNAPSHOT_DIR set, steps through the main screens and writes a PNG
+/// of the window for each, so the UI can be checked when nobody can look at the screen.
+///
+/// With PLATFORM_SNAPSHOT_QUIET=1 as well (what `scripts/screenshots.sh` uses for Platform's own agents and
+/// reviewers): no Dock icon, never takes focus, every window fully transparent (the pictures are drawn from the
+/// views, not the screen), one PNG per screen and nothing else, and the app quits when it's done.
+@MainActor enum DebugSnapshots {
+    /// Taking screenshots of itself (in a throwaway data folder): nothing about its own health is recorded.
+    static var isSnapshotting: Bool { ProcessInfo.processInfo.environment["PLATFORM_SNAPSHOT_DIR"] != nil }
+    /// Records its own health: always, except while snapshotting unless PLATFORM_SNAPSHOT_DIAGNOSTICS=1 (to picture
+    /// the Diagnostics page with a run that ended without quitting).
+    static var recordsDiagnostics: Bool {
+        !isSnapshotting || ProcessInfo.processInfo.environment["PLATFORM_SNAPSHOT_DIAGNOSTICS"] == "1"
+    }
+
+    static var isQuiet: Bool {
+        ProcessInfo.processInfo.environment["PLATFORM_SNAPSHOT_DIR"] != nil && ProcessInfo.processInfo.environment["PLATFORM_SNAPSHOT_QUIET"] == "1"
+    }
+
+    private static var hiding: NSObjectProtocol?
+
+    /// Before any window exists: an accessory app (no Dock icon, not activated) whose windows never show.
+    static func prepareQuietLaunch() {
+        guard isQuiet else { return }
+        NSApp.setActivationPolicy(.accessory)
+        // Every window, as soon as it updates (new ones included, before they're drawn).
+        hiding = NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { NSApp.windows.forEach(hide) }
+        }
+    }
+
+    private static func hide(_ window: NSWindow) {
+        guard window.alphaValue > 0 else { return }
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.hasShadow = false
+    }
+
+    static func runIfRequested(_ model: AppModel, openSettings: @escaping () -> Void) {
+        guard let dir = ProcessInfo.processInfo.environment["PLATFORM_SNAPSHOT_DIR"] else { return }
+        if isQuiet { NSApp.windows.forEach(hide) }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            if let repo = ProcessInfo.processInfo.environment["PLATFORM_SNAPSHOT_REPO"] {
+                model.send(.openRepository(path: repo))
+                try? await Task.sleep(for: .seconds(4))
+            } else if !model.hasRepository, let repo = model.status.recentRepositories.first {
+                model.send(.openRepository(path: repo))
+                try? await Task.sleep(for: .seconds(4))
+            }
+            let steps: [(String, () -> Void)] = [
+                ("1-chat", {
+                    model.show(.chats, toggle: false)
+                    model.selection = .chat
+                    model.composerText = "Add a --loud flag to the CLI that calls shout()\nand cover it with a test"
+                }),
+                ("1a-dictation", {
+                    model.show(.chats, toggle: false)
+                    model.pretendDictating("Add a loud flag to the command line tool and cover it with a test, then open a pull request.",
+                                           level: 0.72)
+                }),
+                ("1b-delegation", { model.dictation.stopPretending(); model.composerText = ""; model.showDelegation = true }),
+                ("1c-plan", {
+                    model.showDelegation = false
+                    let tasks = [
+                        TaskDefinition(id: "T1", title: "Design the flag parsing module", description: "Define how flags are parsed and validated.",
+                                       agent: .codex, acceptanceCriteria: ["Parser API documented"], kind: .architecture),
+                        TaskDefinition(id: "T2", title: "Implement --loud", description: "Wire the flag to shout().",
+                                       agent: .claude, acceptanceCriteria: ["--loud prints upper case"], kind: .implementation),
+                        TaskDefinition(id: "T3", title: "Cover --loud with tests", description: "Unit tests for the flag.",
+                                       agent: .claude, acceptanceCriteria: ["Tests pass"], kind: .tests),
+                    ]
+                    model.proposedPlan = ProposedPlan(plan: TaskPlan(goal: "Add a --loud flag", tasks: tasks),
+                                                      orchestrator: ModelSelection(provider: .claude, model: "opus", effort: "high"),
+                                                      requestText: "Add a --loud flag", threadID: model.activeThread?.id,
+                                                      assignments: ["T3": ModelSelection(provider: .codex, model: "gpt-6.2-sol", effort: "medium")])
+                }),
+                ("2-new-chat", { model.proposedPlan = nil; model.composerText = "/"; model.newChat() }),
+                ("3-project", {
+                    model.composerText = ""
+                    if let f = model.workspace.folders.first { model.selection = .project(f.id) }
+                    else { model.openNextNewProject = true; model.send(.createFolder(name: "CLI polish", fromThread: nil)) }
+                }),
+                ("4-git", { model.show(.git, toggle: false) }),
+                ("5-tasks", {
+                    model.show(.tasks, toggle: false)
+                    if let t = model.ledger?.tasks.last { model.selection = .task(t.id) }
+                }),
+                ("6-confirm", {
+                    model.show(.git, toggle: false)
+                    model.confirm = ConfirmRequest(title: "Push 1 commit to origin/main?",
+                                                   message: "This sends your commits to the remote, where others can see them. Platform never force-pushes.",
+                                                   actionTitle: "Push", destructive: false) {}
+                }),
+                ("7-settings", { model.confirm = nil; openSettings() }),
+                ("7b-settings-remote", {
+                    // Sample status only: a Debug build taking screenshots never listens on the network.
+                    var status = RemoteServer.Status()
+                    status.listening = true
+                    status.port = 52_731
+                    status.devices = [
+                        RemoteDevice(name: "iPhone", publicKey: Data(repeating: 1, count: 32), pairedAt: Date().addingTimeInterval(-3 * 86_400),
+                                     lastSeen: Date()),
+                        RemoteDevice(name: "iPad", publicKey: Data(repeating: 2, count: 32), pairedAt: Date().addingTimeInterval(-86_400),
+                                     lastSeen: Date().addingTimeInterval(-7_200)),
+                    ]
+                    status.connected = [status.devices[0].id]
+                    status.invitation = PairingInvitation(macName: "Mac", macKey: Data(repeating: 3, count: 32), token: Data(repeating: 4, count: 32),
+                                                          hosts: ["192.168.1.20"], port: 52_731, expires: Date().addingTimeInterval(600))
+                    model.remoteEnabled = true
+                    model.remoteStatus = status
+                    model.requestedSettingsTab = SettingsTab.remote.rawValue
+                    openSettings()
+                }),
+                ("8-welcome", { NSApp.keyWindow?.performClose(nil); model.generalChat = false; model.send(.closeRepository) }),
+                ("9-general", { model.generalChat = true; model.selection = .chat; model.newChat() }),
+                ("10-import", { model.openImport() }),
+                ("10a-import-open", { model.showImportTab(.open) }),
+                ("10b-import-github", { model.showImportTab(.gitHub) }),
+                ("10c-import-export", {
+                    model.showImportTab(.history)
+                    if let path = ProcessInfo.processInfo.environment["PLATFORM_SNAPSHOT_EXPORT"] {
+                        model.readingExport = true
+                        model.send(.scanChatExport(path: path))
+                    }
+                }),
+                ("10d-import-back", { model.chatExport = nil }),
+                ("11-imported", {
+                    let pick = model.importables.first { $0.name == "platform" } ?? model.importables.first { !$0.isGitRepository }
+                    guard let pick else { model.showImport = false; return }
+                    model.importing = true
+                    model.send(.importProject(ImportRequest(path: pick.path, participants: model.defaultImportAIs)))
+                }),
+                ("11b-imported-bottom", { scrollMainToBottom() }),
+                ("12-rich-a", {
+                    model.selection = .chat
+                    model.chat = [ChatMessage(role: .user, text: "How would you spec out the division of labor?"), sampleReply]
+                }),
+                ("12-rich-b", { scrollMain(to: 0) }),
+                ("13-real-a", {
+                    guard let path = ProcessInfo.processInfo.environment["PLATFORM_SAMPLE_MESSAGE"],
+                          let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+                          let real = try? JSONDecoder().decode(ChatMessage.self, from: data) else { return }
+                    model.chat = [ChatMessage(role: .user, text: "how would you spec out the division of labor for the software development"), real]
+                }),
+                ("13-real-b", { scrollMain(to: 0) }),
+                ("13-real-c", { scrollMain(to: 0.5) }),
+                ("14-sample", { model.chat = [ChatMessage(role: .user, text: "How would you spec out the division of labor?"), sampleReply] }),
+                ("15-terminal-new", { model.show(.terminal, toggle: false); model.selection = .terminal(nil) }),
+                ("15b-terminal-server", { model.runCommand("python3 -u -m http.server 8787 --bind 127.0.0.1") }),
+                ("15c-terminal-checked", {
+                    if let session = model.terminals.last, let url = session.urls.first {
+                        model.send(.checkURL(url: url, terminalID: session.id))
+                    }
+                }),
+                ("15d-terminal-failed", { model.runCommand("echo building; echo 'error: missing semicolon at src/app.ts:12' >&2; exit 2") }),
+                ("15e-command-request", {
+                    model.show(.chats, toggle: false)
+                    model.selection = .chat
+                    model.chat = [ChatMessage(role: .user, text: "Does the dev server still start after the router change?"),
+                                  ChatMessage(role: .assistant, text: "The router change looks right, but only starting it settles it.\n\nStarting the dev server will show whether it boots and serves the home page:\n```platform-run\nnpm run dev\n```", provider: .claude)]
+                    model.status.commandRequests = [CommandRequest(command: "npm run dev", reason: "Starting the dev server will show whether it boots and serves the home page:",
+                                                                   requestedBy: "Claude Code", threadID: model.workspace.activeThreadID)]
+                }),
+                ("15f-result-note", {
+                    guard let path = ProcessInfo.processInfo.environment["PLATFORM_SAMPLE_CHAT"],
+                          let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+                          let chat = try? JSONDecoder().decode([ChatMessage].self, from: data) else { return }
+                    model.status.commandRequests = nil
+                    model.chat = chat
+                }),
+                ("15g-result-note-top", { scrollMain(to: 0.35) }),
+                ("17-artifacts-page", {
+                    let page = ChatMessage(role: .assistant, text: samplePage, provider: .claude)
+                    model.artifacts = ArtifactExtractor.extract(page, threadID: UUID(), threadTitle: "Checkout redesign")
+                        + ArtifactExtractor.extract(sampleReply, threadID: UUID(), threadTitle: "Division of labor")
+                    model.activity = .artifacts
+                    model.sidebarVisible = true
+                    model.selection = .artifact(nil)
+                }),
+                ("17b-artifacts-diagram", { model.selection = .artifact(model.artifacts.first { $0.kind == .diagram }?.id) }),
+                ("17c-page-in-chat", {
+                    model.activity = .chats
+                    model.selection = .chat
+                    model.chat = [ChatMessage(role: .user, text: "Sketch the new checkout as a clickable page"),
+                                  ChatMessage(role: .assistant, text: samplePage, provider: .claude)]
+                }),
+                ("18-report-card", {
+                    if let path = ProcessInfo.processInfo.environment["PLATFORM_SAMPLE_LEDGER"],
+                       let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+                       let ledger = try? AtomicJSON.decoder().decode(Ledger.self, from: data) {
+                        model.ledger = ledger
+                    }
+                    model.activity = .tasks
+                    model.sidebarVisible = true
+                    model.selection = .report
+                }),
+                ("18b-report-card-lower", { scrollMain(to: 0.6) }),
+                ("18c-plan-timeline", {
+                    if let path = ProcessInfo.processInfo.environment["PLATFORM_SAMPLE_LEDGER"],
+                       let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+                       let ledger = try? AtomicJSON.decoder().decode(Ledger.self, from: data) {
+                        model.ledger = ledger
+                    }
+                    model.activity = .tasks
+                    model.sidebarVisible = true
+                    model.selection = .timeline
+                }),
+                ("18d-plan-timeline-lower", { scrollMain(to: 0.8) }),
+                ("12-rich-c", { scrollMain(to: 0.12) }),
+                ("12-rich-d", { scrollMain(to: 0.24) }),
+                ("12-rich-e", { scrollMain(to: 0.36) }),
+                ("12-rich-f", { scrollMain(to: 0.48) }),
+            ]
+            // A live run against real AIs (uses quota): a question that needs a command, approved here.
+            if let question = ProcessInfo.processInfo.environment["PLATFORM_SNAPSHOT_LIVE"] {
+                model.show(.chats, toggle: false)
+                model.selection = .chat
+                model.newChat()
+                try? await Task.sleep(for: .seconds(1))
+                model.send(.sendMessage(text: question))
+                for _ in 0..<240 where (model.status.commandRequests ?? []).isEmpty && !model.chat.contains(where: { $0.text.hasPrefix("**Ran**") }) {
+                    try? await Task.sleep(for: .seconds(1))
+                }
+                snap("16-live-asked", dir: dir)
+                if let request = model.status.commandRequests?.first { model.answer(request, approve: true) }
+                for _ in 0..<300 {
+                    try? await Task.sleep(for: .seconds(1))
+                    if let ran = model.chat.lastIndex(where: { $0.text.hasPrefix("**Ran**") }),
+                       model.chat.indices.contains(ran + 1), model.chat[(ran + 1)...].contains(where: { $0.role == .assistant }),
+                       !model.isBusy { break }
+                }
+                try? await Task.sleep(for: .seconds(1))
+                snap("16-live-answered", dir: dir)
+                if let data = try? JSONEncoder().encode(model.chat) {
+                    try? data.write(to: URL(fileURLWithPath: dir).appendingPathComponent("16-live-chat.json"))
+                }
+                await model.engine.stopAllTerminals()
+                return
+            }
+            let only = ProcessInfo.processInfo.environment["PLATFORM_SNAPSHOT_ONLY"]
+            // PLATFORM_SNAPSHOT_ONLY: one step-name prefix, or several separated by commas.
+            let prefixes = only?.split(separator: ",").map(String.init)
+            for (name, step) in steps where prefixes == nil || prefixes!.contains(where: { name.hasPrefix($0) }) {
+                // A skipped step can't close what an earlier one opened: start each from no confirmation or delegation
+                // popover and, outside the import steps, no import sheet.
+                model.confirm = nil
+                model.showDelegation = false
+                if !name.hasPrefix("10"), !name.hasPrefix("11") { model.showImport = false }
+                step()
+                if isQuiet { NSApp.windows.forEach(hide) }
+                try? await Task.sleep(for: .seconds(name.contains("imported") ? 7 : 2.5))
+                snap(name, dir: dir)
+            }
+            if isQuiet {
+                // Nothing to save (a throwaway data folder). Not NSApp.terminate: called from this main-actor task it
+                // would wait for the delegate's reply, which needs this same main queue.
+                await model.engine.stopAllTerminals()
+                exit(0)
+            }
+            model.generalChat = false
+            if let repo = model.status.recentRepositories.first { model.send(.openRepository(path: repo)) }
+        }
+    }
+
+    static let samplePage = #"""
+    A clickable sketch of the new checkout: one column, totals always visible, Pay disabled until the card is valid.
+
+    ```html
+    <!doctype html>
+    <html><head><title>Checkout prototype</title>
+    <style>
+    body{margin:0;font-family:-apple-system,system-ui;background:#0E0D12;color:#E8E5F1;display:flex;justify-content:center;padding:32px}
+    .card{width:360px;background:#19181F;border:1px solid #2a2833;border-radius:12px;padding:20px}
+    h1{font-size:18px;margin:0 0 14px} .row{display:flex;justify-content:space-between;margin:6px 0;color:#9C97AE}
+    .total{color:#E8E5F1;font-weight:600;border-top:1px solid #2a2833;padding-top:10px;margin-top:10px}
+    input{width:100%;box-sizing:border-box;background:#0E0D12;border:1px solid #2a2833;border-radius:8px;color:#E8E5F1;padding:10px;margin:14px 0 10px}
+    button{width:100%;padding:10px;border-radius:8px;border:1px solid #A8A1C4;background:#16151C;color:#D9D3EE;font-weight:600}
+    button:disabled{opacity:.4}
+    </style></head>
+    <body><div class="card"><h1>Checkout</h1>
+    <div class="row"><span>Keyboard</span><span>$129.00</span></div>
+    <div class="row"><span>Shipping</span><span>$6.00</span></div>
+    <div class="row total"><span>Total</span><span>$135.00</span></div>
+    <input id="card" placeholder="Card number" oninput="pay.disabled = this.value.replace(/\s/g,'').length < 16">
+    <button id="pay" disabled onclick="this.textContent='Paid ✓'">Pay $135.00</button>
+    </div></body></html>
+    ```
+    """#
+
+    static let sampleReply = ChatMessage(role: .assistant, text: #"""
+    One owner per task, a separate reviewer, and the engine routing work by evidence.
+
+    ## Who does what
+
+    | Role | Decides | Doesn't decide |
+    |---|---|---|
+    | **You** | Goal, plan approval, merge | Which model runs a task |
+    | **Orchestrator** | Splits the goal into tasks with `kind` and acceptance criteria | Who implements |
+    | **Engine** | Routing, retries, when review is required | Whether to merge |
+
+    ```mermaid
+    flowchart TD
+      U([You]) -->|goal| O{Orchestrator}
+      O -->|task graph| E[Engine]
+      subgraph Run [Per task]
+        E --> I[Implementer]
+        I --> V[(Checks)]
+        V -->|pass| R[Reviewer]
+        V -.->|fail| I
+      end
+      R -->|approved| M[Merge queue]
+      M --> U
+    ```
+
+    ```mermaid
+    sequenceDiagram
+      autonumber
+      actor You
+      participant O as Orchestrator
+      participant C as Codex
+      participant CC as Claude Code
+      You->>O: How should we split the work?
+      O->>C: Draft the data model
+      O->>CC: Stress-test the routing
+      alt input disagrees
+        C-->>O: Contract first
+        CC-->>O: Evidence-based routing
+      else agrees
+        C-->>O: Same plan
+      end
+      Note over O: Folds both into one answer
+      O-->>You: One answer + plan
+    ```
+
+    ```mermaid
+    stateDiagram-v2
+      [*] --> Planned
+      Planned --> Running : approved
+      Running --> Verifying
+      Verifying --> Review : checks pass
+      Verifying --> Running : retry
+      Review --> Ready : approved
+      Ready --> [*]
+    ```
+
+    ```chart
+    {"type": "bar", "title": "First-try pass rate by kind", "unit": "%", "labels": ["Feature", "Architecture", "Tests", "UI"],
+     "series": [{"name": "Claude Code", "values": [82, 64, 91, 70]}, {"name": "Codex", "values": [74, 88, 79, 85]}]}
+    ```
+
+    ```mermaid
+    pie title Where review time goes
+      "Persistence" : 42
+      "Git operations" : 27
+      "UI" : 18
+      "Docs" : 13
+    ```
+
+    ### Rollout
+    1. Ship serial execution first
+       - keep the verified worktree loop
+       - one writer per task
+    2. Add parallel runs once write scopes are detected
+
+    - [x] Orchestrator as a project setting
+    - [ ] Risk paths as globs
+
+    > Any new commit invalidates the previous verification and review.
+
+    ```swift
+    // Route by track record
+    func pick(_ kind: WorkKind) -> ModelSelection {
+        let best = records.max { $0.firstTry < $1.firstTry }
+        return best?.selection ?? routing.route(for: kind).worker
+    }
+    ```
+    """#, provider: .codex,
+    consultations: [Consultation(provider: .claude, model: "opus", effort: "high", ask: "Stress-test the routing proposal: who should decide assignments?",
+                                 reply: "Let the **engine** assign from its track record; the orchestrator only labels work.\n\n| Signal | Use |\n|---|---|\n| First-try pass | primary |\n| Repairs | tie-break |")],
+    orchestration: "Asked Claude Code to stress-test the routing proposal.")
+
+    /// Scrolls the tallest scroll view in the main window to a fraction of its height.
+    static func scrollMain(to fraction: CGFloat) {
+        guard let root = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true })?.contentView else { return }
+        var found: [NSScrollView] = []
+        func walk(_ v: NSView) { if let s = v as? NSScrollView { found.append(s) }; v.subviews.forEach(walk) }
+        walk(root)
+        guard let scroll = found.max(by: { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }),
+              let doc = scroll.documentView else { return }
+        let range = max(0, doc.frame.height - scroll.contentView.bounds.height)
+        let y = doc.isFlipped ? range * fraction : range * (1 - fraction)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
+    /// Scrolls the tallest scroll view in the main window to its end.
+    static func scrollMainToBottom() {
+        guard let root = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true })?.contentView else { return }
+        var found: [NSScrollView] = []
+        func walk(_ v: NSView) { if let s = v as? NSScrollView { found.append(s) }; v.subviews.forEach(walk) }
+        walk(root)
+        guard let scroll = found.max(by: { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }),
+              let doc = scroll.documentView else { return }
+        let y = doc.isFlipped ? max(0, doc.frame.height - scroll.contentView.bounds.height) : 0
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
+    static func snap(_ name: String, dir: String) {
+        // Popovers draw in their own windows.
+        for window in NSApp.windows where window.isVisible && String(describing: type(of: window)).contains("Popover") {
+            if let view = window.contentView?.superview ?? window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + "-popover.png"))
+            }
+        }
+        for window in NSApp.windows where window.isVisible && window.isSheet {
+            if let view = window.contentView?.superview ?? window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + "-sheet.png"))
+            }
+        }
+        let settings = name.contains("settings")
+        guard let window = NSApp.windows.first(where: { settings ? ($0.identifier?.rawValue.contains("Settings") == true || $0.title.contains("Settings") || $0.title == "Agents" || $0.title == "Repository") : $0.identifier?.rawValue.hasPrefix("main") == true })
+                ?? (settings ? NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue.hasPrefix("main") != true && $0.frame.width > 300 }) : nil),
+              let view = window.contentView?.superview ?? window.contentView,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let url = URL(fileURLWithPath: dir).appendingPathComponent(name + ".png")
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+        if !isQuiet, let content = window.contentView, let r2 = content.bitmapImageRepForCachingDisplay(in: content.bounds) {
+            content.cacheDisplay(in: content.bounds, to: r2)
+            try? r2.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + "-content.png"))
+            let info = "frame \(window.frame) contentLayout \(window.contentLayoutRect) contentView \(content.frame) safe \(content.safeAreaInsets) styleMask \(window.styleMask.rawValue) toolbar \(window.toolbar != nil) transparent \(window.titlebarAppearsTransparent) bg \(window.backgroundColor.description) title \(window.titleVisibility.rawValue) class \(type(of: window))\n"
+            try? info.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".txt"), atomically: true, encoding: .utf8)
+        }
+    }
+}
+#else
+/// Release builds never snapshot themselves.
+@MainActor enum DebugSnapshots {
+    static var isSnapshotting: Bool { false }
+    static var recordsDiagnostics: Bool { true }
+    static var isQuiet: Bool { false }
+    static func prepareQuietLaunch() {}
+}
+#endif

@@ -1,0 +1,51 @@
+name: CI
+
+# Runs on pull requests and pushes to main once the repository is public (macOS minutes on a private repository come
+# out of the owner's allowance), and whenever it is started by hand from the Actions tab.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash   # -eo pipefail, so a failed build piped into tail still fails the step
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use the newest Xcode on the runner
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -n 1)
+          [ -n "$xcode" ] && sudo xcode-select -s "$xcode"
+          xcodebuild -version
+          swift --version
+
+      - name: PlatformKit tests
+        run: swift test --package-path Packages/PlatformKit
+
+      - name: PlatformEngine tests
+        # Stand-in CLIs, real git and sandbox-exec; no agent accounts needed. Live tests skip without their variables.
+        run: swift test --package-path Packages/PlatformEngine
+
+      - name: Build the macOS app
+        run: |
+          xcodebuild -project Platform.xcodeproj -scheme Platform -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO build | tail -n 5
+
+      - name: Build the iPhone remote
+        run: |
+          xcodebuild -project Platform.xcodeproj -scheme PlatformRemote -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build | tail -n 5

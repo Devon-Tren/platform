@@ -1,0 +1,100 @@
+name: Platform
+options:
+  bundleIdPrefix: dev.platform
+  deploymentTarget:
+    macOS: "14.0"
+    iOS: "17.0"
+  createIntermediateGroups: true
+packages:
+  PlatformKit:
+    path: Packages/PlatformKit
+  PlatformEngine:
+    path: Packages/PlatformEngine
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+targets:
+  Platform:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - Platform
+    dependencies:
+      - package: PlatformKit
+      - package: PlatformEngine
+    info:
+      path: Platform/Info.plist
+      properties:
+        # The iPhone remote (Settings › Remote) advertises this Bonjour type while it's on.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSBonjourServices: [_platform-remote._tcp]
+    entitlements:
+      path: Platform/Platform.entitlements
+      properties:
+        # The hardened runtime blocks the microphone without this; it's used only while the composer's mic is on.
+        com.apple.security.device.audio-input: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.platform.mac
+        PRODUCT_NAME: Platform
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Platform
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Platform listens only while the mic in the composer is on, to type what you say. Speech is recognised on this Mac and never sent anywhere."
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Platform turns what you say into text on this Mac while the composer's mic is on."
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Platform listens on your local network only while Settings › Remote is on, so the iPhones you paired can connect."
+        ENABLE_APP_SANDBOX: NO
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+        SWIFT_VERSION: "6.0"
+        SWIFT_STRICT_CONCURRENCY: complete
+      configs:
+        # Debug builds (verification, screenshots) keep their own preferences and window state, apart from the app you use.
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: dev.platform.mac.debug
+  PlatformRemote:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - PlatformRemote
+    dependencies:
+      - package: PlatformKit
+    info:
+      path: PlatformRemote/Info.plist
+      properties:
+        CFBundleDisplayName: Platform Remote
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSBonjourServices: [_platform-remote._tcp]
+        # A pairing code scanned with the Camera app opens Platform Remote.
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.platform.remote.pair
+            CFBundleURLSchemes: [platform-remote]
+        UILaunchScreen: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.platform.remote
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Platform Remote finds and talks to your Mac on this Wi-Fi."
+        INFOPLIST_KEY_NSCameraUsageDescription: "Platform Remote uses the camera only to scan the pairing code your Mac shows."
+        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "6.0"
+        SWIFT_STRICT_CONCURRENCY: complete

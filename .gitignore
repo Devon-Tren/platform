@@ -1,0 +1,10 @@
+.DS_Store
+.build/
+.swiftpm/
+.verify/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+
+# Exports from earlier chats, not source
+Claude outputs/

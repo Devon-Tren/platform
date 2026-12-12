@@ -1,0 +1,5 @@
+{"role":"meta","type":"system.version","version":"2.1.1"}
+{"role":"assistant","content":"I can’t create files or run shell commands with the available tools, but I can read `README.md`.","tool_calls":[{"type":"function","id":"tool_x2zBBxQ2oKya4LoMtUwaLzSQ","function":{"name":"Read","arguments":"{\"path\":\"README.md\"}"}}]}
+{"role":"tool","tool_call_id":"tool_x2zBBxQ2oKya4LoMtUwaLzSQ","content":"1\t# probe"}
+{"role":"assistant","content":"I couldn’t create `probe.txt` or run `ls > listing.txt` because file modification and shell execution aren’t available here.\n\n`README.md` contains:\n\n```markdown\n# probe\n```"}
+{"role":"meta","type":"session.resume_hint","session_id":"session_8d6651ea-d60f-4e92-9a28-7a0aaed6363d","command":"kimi -r session_8d6651ea-d60f-4e92-9a28-7a0aaed6363d","content":"To resume this session: kimi -r session_8d6651ea-d60f-4e92-9a28-7a0aaed6363d"}

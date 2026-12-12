@@ -1,0 +1,51 @@
+name: Bug report
+description: Something in Platform didn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problems go through the Security tab (Report a vulnerability), not here. Please leave out anything
+        private: paths, repository names, prompts or code you don't want public.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a repository with …
+        2. Approve a plan that …
+        3. …
+  - type: input
+    id: platform-version
+    attributes:
+      label: Platform version
+      description: Platform › About Platform.
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+    validations:
+      required: true
+  - type: textarea
+    id: agents
+    attributes:
+      label: Agent CLIs and versions
+      description: Settings › Agents lists each one with its version.
+      placeholder: Claude Code 2.1.x, Codex 0.17x, Kimi Code 2.x …
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or diagnostics
+      description: >
+        Optional. Settings › Diagnostics › Export Diagnostics… makes a zip with no projects, chats, prompts or file
+        contents. Look it over before attaching it.
+      render: text
