@@ -246,8 +246,10 @@ struct CommandsSettings: View {
                     Spacer()
                     Button("Detect from repository") { model.send(.detectCommands) }.buttonStyle(.secondary)
                 }
+                Text("Commands run in a sandbox: they write only the task's worktree, temporary folders and build caches, and read no credentials. Setup reaches the internet; checks reach only this Mac unless you allow them more. Off runs a command as you (Xcode's macOS tests need it: their runner starts outside any sandbox).")
+                    .font(.system(size: 11.5)).foregroundStyle(Palette.textFaint)
                 CommandListEditor(title: "Setup commands", note: "Run in each new worktree before the agent starts, and again before verification.",
-                                  specs: Binding(get: { draft?.setupCommands ?? [] }, set: { draft?.setupCommands = $0 }))
+                                  specs: Binding(get: { draft?.setupCommands ?? [] }, set: { draft?.setupCommands = $0 }), setup: true)
                 CommandListEditor(title: "Verification commands", note: "Every one must exit 0 before a task can be merged.",
                                   specs: Binding(get: { draft?.verificationCommands ?? [] }, set: { draft?.verificationCommands = $0 }))
                 CommandListEditor(title: "Screenshot command",
@@ -286,6 +288,7 @@ struct CommandHeader: View {
             Text("Executable").frame(width: 200, alignment: .leading)
             Text("Arguments").frame(maxWidth: .infinity, alignment: .leading)
             Text("Timeout (s)").frame(width: 72, alignment: .leading)
+            Text("Sandbox").frame(width: 136, alignment: .leading)
             Color.clear.frame(width: 18, height: 1)
         }
         .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Palette.textFaint).padding(.horizontal, 2)
@@ -320,6 +323,8 @@ struct CommandListEditor: View {
     @Binding var specs: [CommandSpec]
     /// At most this many commands (the screenshot command is one).
     var limit: Int? = nil
+    /// Setup commands: their sandbox reaches the internet by default.
+    var setup = false
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
@@ -332,7 +337,7 @@ struct CommandListEditor: View {
                 CommandHeader()
             }
             ForEach(specs.indices, id: \.self) { i in
-                CommandRow(spec: element($specs, i, fallback: CommandSpec(id: "", executable: "")), onDelete: {
+                CommandRow(spec: element($specs, i, fallback: CommandSpec(id: "", executable: "")), setup: setup, onDelete: {
                     if specs.indices.contains(i) { specs.remove(at: i) }
                 })
             }
@@ -346,6 +351,7 @@ struct CommandListEditor: View {
 
 struct CommandRow: View {
     @Binding var spec: CommandSpec
+    var setup = false
     var onDelete: () -> Void
     @State private var argsText = ""
 
@@ -357,6 +363,11 @@ struct CommandRow: View {
             TextField("arguments", text: $argsText).inputField().font(Palette.mono)
                 .help(argsText)
             TextField("180", value: $spec.timeoutSeconds, format: .number).inputField().font(Palette.mono).frame(width: 72)
+            // Nil follows the default for the command (it can change with the command: Xcode's macOS tests run outside).
+            MenuPicker(selection: $spec.sandbox, options: [nil] + CommandSandbox.allCases.map { Optional($0) },
+                       title: { $0?.title ?? "\(spec.defaultSandbox(setup: setup).title) (default)" })
+                .frame(width: 136)
+                .help("Sandbox: This Mac and Internet write only the worktree, temporary folders and caches, and read no credentials. Off runs it as you.")
             Button(action: onDelete) { Image(systemName: "minus.circle") }.buttonStyle(.ghost).frame(width: 18).help("Remove")
         }
         .onAppear { argsText = spec.arguments.joined(separator: " ") }

@@ -395,6 +395,8 @@ public enum Screenshots {
                        --disable-sync --disable-extensions --disable-default-apps --no-pings --metrics-recording-only
                        --user-data-dir="$profile" --window-size="$2,$3" --virtual-time-budget=6000 --screenshot="$1")
           case "$browser" in *chrome-headless-shell) ;; *) flags=(--headless=new "${flags[@]}") ;; esac
+          # Inside Platform's sandbox, which confines the whole browser, Chrome can't start its own.
+          [ "${PLATFORM_OUTER_SANDBOX:-}" = 1 ] && flags=(--no-sandbox "${flags[@]}")
           /usr/bin/perl -e 'alarm shift @ARGV; exec @ARGV' 60 "$browser" "${flags[@]}" "$4" >>"$log" 2>&1
           [ -s "$1" ]
         }

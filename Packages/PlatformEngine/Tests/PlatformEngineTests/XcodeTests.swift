@@ -330,6 +330,20 @@ struct XcodeTests {
             #expect(inside.count == 1 && inside[0].hasSuffix(" build-for-testing") && inside[0].contains("-IDEPackageSupportDisableManifestSandbox=YES"), "\(inside)")
             #expect(inside[0].contains(platform == "ios" ? "-destination generic/platform=iOS Simulator" : "-destination platform=macOS"))
         }
+
+        // Inside the host's check sandbox (PLATFORM_OUTER_SANDBOX=1): an iOS app's tests still run, on the simulator, with
+        // Xcode's own sandboxes off. A macOS app's can't (launchd starts their runner): it says how to run them instead.
+        let profile = CheckSandbox().profile(worktree: repository.path, internet: false)
+        let checking = environment.merging(["PLATFORM_OUTER_SANDBOX": "1"]) { $1 }
+        let iOS = try run("/usr/bin/sandbox-exec", ["-p", profile, "/bin/bash", installed.path, "test", "App.xcodeproj", "App", "ios"],
+                          environment: checking, cwd: repository.path)
+        #expect(iOS.status == 0 && iOS.output.contains("** TEST SUCCEEDED **") && !iOS.output.contains("can't run"), "\(iOS.output)")
+        let tested = try lines().filter { $0.hasPrefix("xcodebuild ") }
+        #expect(tested.count == 1 && tested[0].hasSuffix(" test") && tested[0].contains("-IDEPackageSupportDisableManifestSandbox=YES"), "\(tested)")
+        let macOS = try run("/usr/bin/sandbox-exec", ["-p", profile, "/bin/bash", installed.path, "test", "App.xcodeproj", "App", "macos"],
+                            environment: checking, cwd: repository.path)
+        #expect(macOS.status == 1 && macOS.output.contains("Set this check's sandbox to Off"), "\(macOS.output)")
+        #expect(!FileManager.default.fileExists(atPath: calls.path))   // xcodebuild never started
     }
 
     /// SwiftPM sandboxes its manifests and a sandbox can't start inside another, so `swift build` would fail in `run`
@@ -358,27 +372,38 @@ struct XcodeTests {
     /// Real builds, tests and screenshots of the starters with Xcode (a minute or two each; no network, no quota).
     /// PLATFORM_XCODE_LIVE=1 swift test --package-path Packages/PlatformEngine --filter XcodeTests
     @Test(.enabled(if: ProcessInfo.processInfo.environment["PLATFORM_XCODE_LIVE"] == "1"))
-    func startersBuildTestAndShowThemselvesWithXcode() throws {
+    func startersBuildTestAndShowThemselvesWithXcode() async throws {
         let base = try temporaryFolder("xcode-live")
         defer { try? FileManager.default.removeItem(at: base) }
-        let installed = try #require(XcodeHelper.install(supportDirectory: base.appendingPathComponent("support")))
+        let support = base.appendingPathComponent("support")
+        let installed = try #require(XcodeHelper.install(supportDirectory: support))
         let environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory(), "TMPDIR": FileManager.default.temporaryDirectory.path]
+        // As the host runs them: in the checks' sandbox, except a macOS app's tests (launchd starts their runner).
+        let sandbox = CheckSandbox(supportDirectory: support.path)
+        func host(_ command: CommandSpec, in root: URL, writing: [String] = []) async -> (passed: Bool, log: String) {
+            let log = base.appendingPathComponent("logs/\(root.lastPathComponent)-\(command.id).log")
+            let result = await CommandRunner.run(command, cwd: root.path, environment: environment, logURL: log,
+                                                 sandbox: sandbox.use(command.effectiveSandbox(setup: false), writing: writing))
+            return (result.passed, (try? String(contentsOf: log, encoding: .utf8)) ?? "")
+        }
         for (name, platforms) in [("LiveMac", Set([XcodeProject.Platform.macOS])), ("LivePhone", [.iOS]), ("LiveBoth", [.macOS, .iOS])] {
             let root = base.appendingPathComponent(name)
             try XcodeStarter.write(root: root, name: name, platforms: platforms)
             let project = try #require(XcodeProject.find(root: root))
             for check in XcodeHelper.commands(helper: installed, project: project).verification {
-                let result = try run(check.executable, check.arguments, environment: environment, cwd: root.path)
-                #expect(result.status == 0 && result.output.contains("SUCCEEDED"), "\(check.id): \(result.output)")
+                let (passed, log) = await host(check, in: root)
+                #expect(passed && log.contains("SUCCEEDED"), "\(check.id): \(log)")
+                #expect(log.contains(check.runsMacTestsInXcode ? "# sandbox: off" : "# sandbox: writes only the worktree"), "\(check.id)")
             }
         }
         // The iPhone app, on Platform's own simulator.
         let phone = base.appendingPathComponent("LivePhone")
         let shots = base.appendingPathComponent("shots")
         let phoneProject = try #require(XcodeProject.find(root: phone))
-        let command = try #require(XcodeHelper.screenshotCommand(helper: installed, project: phoneProject))
-        let result = try run(command.executable, command.arguments.map { $0 == "{out}" ? shots.path : $0 }, environment: environment, cwd: phone.path)
-        #expect(result.status == 0 && FileManager.default.fileExists(atPath: shots.appendingPathComponent("launch.png").path), "\(result.output)")
+        var command = try #require(XcodeHelper.screenshotCommand(helper: installed, project: phoneProject))
+        command.arguments = command.arguments.map { $0 == "{out}" ? shots.path : $0 }
+        let (shot, shotLog) = await host(command, in: phone, writing: [shots.path])
+        #expect(shot && FileManager.default.fileExists(atPath: shots.appendingPathComponent("launch.png").path), "\(shotLog)")
 
         // A worker's `run` builds it too, inside the sandbox.
         let tools = try #require(try WorkerTools.make(runID: UUID(), worktree: phone.path, checks: [], screenshot: nil, screens: nil,

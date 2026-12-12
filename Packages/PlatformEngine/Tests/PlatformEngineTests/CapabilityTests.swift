@@ -85,11 +85,16 @@ struct CapabilityTests {
         defer { try? FileManager.default.removeItem(at: base) }
         let worktree = base.appendingPathComponent("worktree")
         try FileManager.default.createDirectory(at: worktree, withIntermediateDirectories: true)
+        let keys = base.appendingPathComponent(".ssh")
+        try FileManager.default.createDirectory(at: keys, withIntermediateDirectories: true)
+        try "not a real key".write(to: keys.appendingPathComponent("fake_key"), atomically: true, encoding: .utf8)
         let checks = [
             CommandSpec(id: "env", executable: "/usr/bin/env"),
             CommandSpec(id: "fail", executable: "/bin/sh", arguments: ["-c", "echo broken in $(pwd); exit 3"]),
             CommandSpec(id: "never", executable: "/bin/echo", arguments: ["not reached"]),
             CommandSpec(id: "slow", executable: "/bin/sleep", arguments: ["5"], timeoutSeconds: 1),
+            CommandSpec(id: "key", executable: "/bin/dd", arguments: ["if=\(keys.path)/fake_key", "of=/dev/null"]),
+            CommandSpec(id: "key-off", executable: "/bin/dd", arguments: ["if=\(keys.path)/fake_key", "of=/dev/null"], sandbox: .off),
         ]
         let shot = CommandSpec(id: "shot", executable: "/bin/sh", arguments: ["-c", "printf png > \"$0/screen.png\"", "{out}"])
         let screens = base.appendingPathComponent("screens")
@@ -98,7 +103,7 @@ struct CapabilityTests {
         let check = try #require(tools.checkPath)
         let look = try #require(tools.lookPath)
         #expect(check.hasPrefix(base.path + "/Library/Caches/Platform/worker-tools/"))
-        #expect(tools.commands == [check, "\(check) env", "\(check) fail", "\(check) never", "\(check) slow", look])
+        #expect(tools.commands == [check, "\(check) env", "\(check) fail", "\(check) never", "\(check) slow", "\(check) key", "\(check) key-off", look])
         #expect(tools.commands.allSatisfy(RunCapabilities.isExact))
         #expect(tools.promptBlock.contains("CHECKS YOU CAN RUN") && tools.promptBlock.contains(check) && tools.promptBlock.contains(look))
 
@@ -107,6 +112,7 @@ struct CapabilityTests {
         let all = try run(check, environment: environment, cwd: "/")
         #expect(all.status == 1)
         #expect(all.output.contains("── env passed") && all.output.contains("PATH=/usr/bin:/bin") && all.output.contains("USER=tester"))
+        #expect(all.output.contains("PLATFORM_OUTER_SANDBOX=1"))   // in the checks' sandbox, like verification
         #expect(!all.output.contains("SECRET_TOKEN"))
         #expect(all.output.contains("broken in \(worktree.path)") || all.output.contains("broken in /private\(worktree.path)"))
         #expect(all.output.contains("── fail FAILED (exit 3)"))
@@ -117,7 +123,12 @@ struct CapabilityTests {
         let slow = try run(check, ["slow"], environment: environment)
         #expect(slow.status != 0 && slow.output.contains("slow timed out after 1s"))
         let unknown = try run(check, ["nope"], environment: environment)
-        #expect(unknown.status == 2 && unknown.output.contains("Checks: env fail never slow"))
+        #expect(unknown.status == 2 && unknown.output.contains("Checks: env fail never slow key key-off"))
+        // The sandbox keeps the key away, as it does from verification; a check set to Off runs as you.
+        let key = try run(check, ["key"], environment: environment)
+        #expect(key.status != 0 && key.output.contains("── key FAILED"), "\(key.output)")
+        #expect(try run(check, ["key-off"], environment: environment).output.contains("── key-off passed"))
+        #expect(FileManager.default.fileExists(atPath: tools.directory.appendingPathComponent("check.sb").path))
 
         let looked = try run(look, environment: environment)
         #expect(looked.status == 0 && looked.output.contains("screen.png"))
@@ -181,6 +192,148 @@ struct CapabilityTests {
         #expect(try self.run("/bin/ps", ["-axo", "command="], environment: [:]).output.split(separator: "\n").allSatisfy { !$0.contains("http.server \(port)") },
                 "the server outlived the command")
         #expect(try self.run(run, [], environment: environment).status == 2)
+    }
+
+    /// The host's setup, checks, gate and screenshots run in `run`'s sandbox (`CheckSandbox`): a check that reads a key,
+    /// writes outside its worktree or touches the worktree's git link or Platform's data fails; it reaches only this Mac
+    /// (setup, and a check allowed it, the internet too), never an SSH agent; and Off runs a command as you.
+    @Test func checksRunInASandboxThatKeepsKeysAndEverythingButTheWorktreeAway() async throws {
+        // A home of its own, so the key is a fake one; Platform's data folder and a worktree in it, as the app has them.
+        let base = try temporaryFolder("cs")
+        defer { try? FileManager.default.removeItem(at: base) }
+        let home = base.appendingPathComponent("home")
+        let support = home.appendingPathComponent("Library/Application Support/Platform")
+        let worktree = support.appendingPathComponent("projects/p/worktrees/t1")
+        let keys = home.appendingPathComponent(".ssh")
+        for folder in [keys, worktree, support.appendingPathComponent("tools")] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        try "not a real key".write(to: keys.appendingPathComponent("fake_key"), atomically: true, encoding: .utf8)
+        try "{}".write(to: support.appendingPathComponent("projects/p/ledger.json"), atomically: true, encoding: .utf8)
+        try "echo helper".write(to: support.appendingPathComponent("tools/helper.sh"), atomically: true, encoding: .utf8)
+        try "gitdir: /elsewhere/.git/worktrees/t1\n".write(to: worktree.appendingPathComponent(".git"), atomically: true, encoding: .utf8)
+        try "console.log('main ran')".write(to: worktree.appendingPathComponent("main.js"), atomically: true, encoding: .utf8)
+        let outside = NSHomeDirectory() + "/platform-check-test-\(UUID().uuidString.prefix(8)).txt"
+        defer { try? FileManager.default.removeItem(atPath: outside) }
+        // Sockets: an SSH agent where macOS puts one and one in ~/.ssh, and an ordinary one beside them.
+        let listeners = "/private/tmp/com.apple.launchd.platform-test-\(UUID().uuidString.prefix(8))"
+        defer { try? FileManager.default.removeItem(atPath: listeners) }
+        try FileManager.default.createDirectory(atPath: listeners, withIntermediateDirectories: true)
+        let sockets = [listeners + "/Listeners", keys.path + "/agent.sock", base.path + "/other.sock"]
+        let bound = try run("/usr/bin/python3", ["-c", "import socket,sys\nfor p in sys.argv[1:]:\n  socket.socket(socket.AF_UNIX).bind(p)"] + sockets,
+                            environment: ["PATH": "/usr/bin:/bin"])
+        #expect(bound.status == 0, "\(bound.output)")
+
+        let sandbox = CheckSandbox(home: home.path, supportDirectory: support.path)
+        let environment = ShellEnvironment.childEnvironment(path: "/usr/bin:/bin:/usr/sbin:/sbin")
+        /// Whether it passed, and its log: the header (the command line, its folder and sandbox), then what it printed.
+        func check(_ script: String, _ mode: CommandSandbox = .local) async -> (passed: Bool, log: String, header: String) {
+            let spec = CommandSpec(id: "probe", executable: "/bin/sh", arguments: ["-c", script], timeoutSeconds: 120)
+            let log = base.appendingPathComponent("logs/\(UUID().uuidString).log")
+            let result = await CommandRunner.run(spec, cwd: worktree.path, environment: environment, logURL: log, sandbox: sandbox.use(mode))
+            let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+            let split = text.range(of: "\n\n")
+            return (result.passed, split.map { String(text[$0.upperBound...]) } ?? text, split.map { String(text[..<$0.lowerBound]) } ?? "")
+        }
+
+        // A check that reads a key fails; so does one that writes outside its worktree.
+        let reads = await check("dd if='\(keys.path)/fake_key' of=/dev/null")
+        #expect(!reads.passed && reads.header.contains("# sandbox: writes only the worktree"), "\(reads.log)")
+        let writes = await check("echo x > '\(outside)'")
+        #expect(!writes.passed && !FileManager.default.fileExists(atPath: outside), "\(writes.log)")
+        // The worktree's git link and Platform's data stay out of reach; its helpers, the worktree, temporary folders
+        // and caches don't. Tools that resolve paths still work in a worktree inside Platform's folder.
+        let probe = await check("""
+            echo x > .git 2>/dev/null && echo WROTE-GITLINK
+            dd if='\(support.path)/projects/p/ledger.json' of=/dev/null 2>/dev/null && echo READ-PLATFORM
+            ls '\(support.path)/projects/p' >/dev/null 2>&1 && echo LISTED-PLATFORM
+            touch '\(support.path)/projects/p/x' 2>/dev/null && echo WROTE-PLATFORM
+            dd if='\(support.path)/tools/helper.sh' of=/dev/null 2>/dev/null && echo read-tools
+            echo made > note.txt && echo wrote-worktree
+            touch "${TMPDIR:-/tmp}/platform-check-probe" && rm "${TMPDIR:-/tmp}/platform-check-probe" && echo wrote-temporary
+            /usr/bin/python3 -c 'import os; print("resolved", os.path.realpath("."))'
+            """)
+        #expect(probe.passed && probe.log.contains("read-tools") && probe.log.contains("wrote-worktree")
+                && probe.log.contains("wrote-temporary") && probe.log.contains("resolved /"), "\(probe.log)")
+        for refused in ["WROTE-GITLINK", "READ-PLATFORM", "LISTED-PLATFORM", "WROTE-PLATFORM"] {
+            #expect(!probe.log.contains(refused), "\(refused): \(probe.log)")
+        }
+        #expect(try String(contentsOf: worktree.appendingPathComponent(".git"), encoding: .utf8).hasPrefix("gitdir:"))
+        // Node looks at every folder above the worktree when it resolves a path: Platform's folders hide only what's in them.
+        let folders = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin"]
+        if let node = folders.map({ $0 + "/node" }).first(where: FileManager.default.isExecutableFile(atPath:)) {
+            let ran = await check("'\(node)' main.js && '\(node)' -e 'console.log(require(\"fs\").realpathSync(\".\"))'")
+            #expect(ran.passed && ran.log.contains("main ran"), "\(ran.log)")
+        }
+
+        // Network: checks reach this Mac's sockets but not DNS (so no names, and no internet); setup does. Never an SSH
+        // agent, whatever the mode.
+        let reach = """
+            reach() { /usr/bin/python3 -c 'import socket,sys
+            s = socket.socket(socket.AF_UNIX)
+            try:
+              s.connect(sys.argv[1]); print("open")
+            except PermissionError: print("denied")
+            except OSError: print("reachable")' "$1"; }
+            echo "agent $(reach '\(sockets[0])')"; echo "keys $(reach '\(sockets[1])')"; echo "other $(reach '\(sockets[2])')"
+            echo "dns $(reach /private/var/run/mDNSResponder)"
+            """
+        let local = await check(reach)
+        let internet = await check(reach, .internet)
+        for (log, dns) in [(local.log, "dns denied"), (internet.log, "dns open")] {
+            #expect(log.contains("agent denied") && log.contains("keys denied") && log.contains("other reachable") && log.contains(dns), "\(log)")
+        }
+        // Off: the command runs as you, as every check did before the sandbox.
+        let off = await check("dd if='\(keys.path)/fake_key' of=/dev/null", .off)
+        #expect(off.passed && off.header.contains("# sandbox: off"), "\(off.log)")
+
+        // The profile `run` and the checks share keeps credentials denied even inside a folder a command may read, and
+        // has macOS open no app and send no Apple Events for it (`open -a` would run outside the sandbox).
+        let profile = sandbox.profile(worktree: worktree.path, internet: false)
+        #expect(profile.contains("(deny lsopen appleevent-send)"))
+        #expect(profile.contains("(deny network-outbound)") && !sandbox.profile(worktree: worktree.path, internet: true).contains("(deny network-outbound)\n"))
+        #expect(profile.range(of: "(deny file-read-data file-read-xattr (subpath \"\(ProfileAdapter.realPath(keys.path))\"")!.lowerBound
+                > profile.range(of: "(allow file-read-data")!.lowerBound)
+    }
+
+    /// Ordinary checks still pass in the sandbox: a Swift package's tests (SwiftPM's own sandbox turned off inside it)
+    /// and a Node project's `npm test`, with the real home folder's caches.
+    @Test func swiftAndNodeChecksPassInTheSandbox() async throws {
+        let worktree = try temporaryFolder("checks-pass")
+        defer { try? FileManager.default.removeItem(at: worktree) }
+        let sandbox = CheckSandbox()
+        func passes(_ spec: CommandSpec, path: String) async -> (Bool, String) {
+            let log = worktree.appendingPathComponent(".logs/\(spec.id).log")
+            let result = await CommandRunner.run(spec, cwd: worktree.path, environment: ShellEnvironment.childEnvironment(path: path),
+                                                 logURL: log, sandbox: sandbox.use(spec.effectiveSandbox(setup: false)))
+            return (result.passed, (try? String(contentsOf: log, encoding: .utf8)) ?? "")
+        }
+        if FileManager.default.isExecutableFile(atPath: "/usr/bin/swift") {
+            try FileManager.default.createDirectory(at: worktree.appendingPathComponent("Sources/Tiny"), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: worktree.appendingPathComponent("Tests/TinyTests"), withIntermediateDirectories: true)
+            try """
+                // swift-tools-version:5.9
+                import PackageDescription
+                let package = Package(name: "Tiny", targets: [.target(name: "Tiny"), .testTarget(name: "TinyTests", dependencies: ["Tiny"])])
+                """.write(to: worktree.appendingPathComponent("Package.swift"), atomically: true, encoding: .utf8)
+            try "public func twice(_ x: Int) -> Int { x * 2 }\n".write(to: worktree.appendingPathComponent("Sources/Tiny/Tiny.swift"), atomically: true, encoding: .utf8)
+            try "import Testing\n@testable import Tiny\n@Test func doubles() { #expect(twice(2) == 4) }\n"
+                .write(to: worktree.appendingPathComponent("Tests/TinyTests/TinyTests.swift"), atomically: true, encoding: .utf8)
+            let (passed, log) = await passes(CommandSpec(id: "swift-test", executable: "/usr/bin/swift", arguments: ["test"], timeoutSeconds: 900),
+                                             path: ShellEnvironment.systemPATH)
+            #expect(passed, "\(log)")
+        }
+        // npm from the shell's PATH (nvm, Homebrew), when there is one.
+        let folders = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin"]
+        if let npm = folders.map({ $0 + "/npm" }).first(where: FileManager.default.isExecutableFile(atPath:)) {
+            try #"{"name":"tiny","version":"1.0.0","scripts":{"test":"node --test"}}"#
+                .write(to: worktree.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
+            try "const test = require('node:test'); const assert = require('node:assert');\ntest('adds', () => assert.strictEqual(1 + 1, 2));\n"
+                .write(to: worktree.appendingPathComponent("tiny.test.js"), atomically: true, encoding: .utf8)
+            let (passed, log) = await passes(CommandSpec(id: "npm-test", executable: npm, arguments: ["test"], timeoutSeconds: 300),
+                                             path: (npm as NSString).deletingLastPathComponent + ":" + ShellEnvironment.systemPATH)
+            #expect(passed && log.contains("# pass 1"), "\(log)")
+        }
     }
 
     @Test func addedAgentsRunInASandboxThatOnlyLetsThemWriteTheirOwnFolders() throws {

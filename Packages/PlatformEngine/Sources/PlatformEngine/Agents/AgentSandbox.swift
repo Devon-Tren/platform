@@ -15,10 +15,13 @@ import PlatformKit
 enum AgentSandbox {
     static let executable = "/usr/bin/sandbox-exec"
 
-    /// Credentials and Platform's data, relative to the home folder.
-    static let secrets = [".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".config/gh", ".config/gcloud", ".netrc",
-                          ".git-credentials", ".claude", ".claude.json", ".codex", ".kimi-code", "Library/Application Support/Platform",
-                          "Library/Caches/Platform"]
+    /// Credentials, relative to the home folder: SSH and GPG keys, cloud, Docker and GitHub logins, the agents' logins.
+    static let credentials = [".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".config/gh", ".config/gcloud", ".netrc",
+                              ".git-credentials", ".claude", ".claude.json", ".codex", ".kimi-code"]
+    /// Platform's own data, relative to the home folder.
+    static let platformData = ["Library/Application Support/Platform", "Library/Caches/Platform"]
+    /// Credentials and Platform's data.
+    static let secrets = credentials + platformData
 
     /// - Parameters:
     ///   - workingDirectory: where the CLI runs (the repository for a chat, the task's worktree for a worker).

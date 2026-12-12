@@ -128,7 +128,9 @@ struct ScreenshotTests {
             let arguments = [helper.path, out.path] + (app.map { ["--in", $0] } ?? []) + paths
             let spec = CommandSpec(id: "screens", executable: "/bin/bash", arguments: arguments, timeoutSeconds: timeout)
             let log = root.appendingPathComponent("screens.log")
-            let result = await CommandRunner.run(spec, cwd: root.path, environment: ShellEnvironment.childEnvironment(path: path), logURL: log)
+            // In the checks' sandbox, as the host takes them: the helper's Chrome starts without a sandbox of its own.
+            let result = await CommandRunner.run(spec, cwd: root.path, environment: ShellEnvironment.childEnvironment(path: path), logURL: log,
+                                                 sandbox: CheckSandbox(supportDirectory: support.path).use(.local, writing: [out.path]))
             let pictures = ((try? FileManager.default.contentsOfDirectory(atPath: out.path)) ?? []).sorted()
             for picture in pictures {
                 let data = try Data(contentsOf: out.appendingPathComponent(picture))
@@ -234,7 +236,7 @@ struct ScreenshotTests {
         #expect(tools.promptBlock.contains("USING THE APP") && tools.promptBlock.contains("\(browse) open /login"))
         // The sandbox lets it read the helper and write the pictures, though they sit in Platform's own folder.
         let profile = try String(contentsOf: tools.directory.appendingPathComponent("browse.sb"), encoding: .utf8)
-        #expect(profile.contains("(allow file-write* (subpath \"\(ProfileAdapter.realPath(screens.path))\"))"))
+        #expect(profile.contains("(allow file-write* (subpath \"\(ProfileAdapter.realPath(worktree.path))\") (subpath \"\(ProfileAdapter.realPath(screens.path))\"))"))
         #expect(profile.contains("(subpath \"\(ProfileAdapter.realPath(helper.deletingLastPathComponent().path))\")"))
         let environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "SECRET_TOKEN": "leak"]
 

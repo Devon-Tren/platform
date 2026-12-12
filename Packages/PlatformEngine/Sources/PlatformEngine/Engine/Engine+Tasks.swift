@@ -578,13 +578,15 @@ extension Engine {
 
         // Setup (e.g. `npm ci`). The worktree must still be clean afterwards.
         let environment = VerificationEngine(git: git, config: config).environment
+        let sandbox = checkSandbox
         let setupSleep = SleepMeter(pretending: pretendSleep)
         if !config.setupCommands.isEmpty {
             try await timedThrowing(taskID, .setup, label: label) {
                 for (index, command) in config.setupCommands.enumerated() {
                     try checkCancelled()
                     let result = await CommandRunner.run(command, cwd: worktree, environment: environment,
-                                                         logURL: runDirectory.appendingPathComponent("setup-\(index + 1)-\(VerificationEngine.safe(command.id)).log"))
+                                                         logURL: runDirectory.appendingPathComponent("setup-\(index + 1)-\(VerificationEngine.safe(command.id)).log"),
+                                                         sandbox: sandbox.use(command.effectiveSandbox(setup: true)))
                     guard result.passed else {
                         try checkCancelled()
                         if setupSleep.slept {   // e.g. a download the network dropped while the Mac slept; nothing to keep yet
@@ -704,7 +706,7 @@ extension Engine {
                                           screens: runDirectory.appendingPathComponent("screens", isDirectory: true),
                                           path: config.childPATH,
                                           runCommands: capabilities.runCommands && worker.provider == .claude,
-                                          browse: browses ? config.screenshotCommand : nil)
+                                          browse: browses ? config.screenshotCommand : nil, sandbox: checkSandbox)
         defer { tools?.remove() }
         // An Xcode project: how files join its targets and what its checks run.
         extras.workerTools = [tools?.promptBlock, XcodeProject.find(root: URL(fileURLWithPath: worktree)).map { $0.workerNotes + "\n" }]
@@ -880,7 +882,7 @@ extension Engine {
         defer { reading?.cancel() }
         // Verification: only configured commands decide.
         let verification = await timed(taskID, .checks, label: label) {
-            await VerificationEngine(git: git, config: config).verify(
+            await VerificationEngine(git: git, config: config, sandbox: checkSandbox).verify(
                 taskID: taskID, worktree: worktree, candidateCommit: candidate, approvedConfigHash: plan.configHash,
                 logDirectory: runDirectory
             ) { progress in
@@ -1363,7 +1365,7 @@ extension Engine {
 
         let directory = project.paths.runDirectory(task.runID ?? UUID()).appendingPathComponent("recheck-\(head.prefix(8))", isDirectory: true)
         let verification = await timed(taskID, .checks, label: label) {
-            await VerificationEngine(git: git, config: project.config).verify(
+            await VerificationEngine(git: git, config: project.config, sandbox: checkSandbox).verify(
                 taskID: taskID, worktree: worktree, candidateCommit: replayed, approvedConfigHash: plan.configHash, logDirectory: directory
             ) { progress in
                 await self.emit(.verificationProgress(taskID: taskID, progress))

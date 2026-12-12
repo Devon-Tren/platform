@@ -260,19 +260,22 @@ public enum XcodeHelper {
         xcodebuild="$(command -v xcodebuild || echo /usr/bin/xcodebuild)"
         options=(-derivedDataPath "$derived" -skipMacroValidation -skipPackagePluginValidation)
         settings=(CODE_SIGNING_ALLOWED=NO)
-        nested=""
-        # Inside a sandbox (a worker's), Xcode's own sandboxes can't start; the one around it already confines it.
-        if /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true 2>/dev/null; then
-          # Outside one: build folders of worktrees that are gone, untouched for an hour.
+        nested=""; checking=""
+        # Inside a sandbox (a worker's, or the checks'), Xcode's own sandboxes can't start; the one around it confines it.
+        if ! /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true 2>/dev/null; then
+          options+=(-IDEPackageSupportDisableManifestSandbox=YES)
+          settings+=(ENABLE_USER_SCRIPT_SANDBOXING=NO 'OTHER_SWIFT_FLAGS=$(inherited) -disable-sandbox')
+          # Platform's checks run in a sandbox of their own (PLATFORM_OUTER_SANDBOX=1), where an iOS app's tests still
+          # run: the simulator, which macOS starts, runs them. In another (Codex's) they can't.
+          if [ "${PLATFORM_OUTER_SANDBOX:-}" = 1 ]; then checking=1; else nested=1; fi
+        fi
+        if [ -z "$nested" ]; then
+          # Build folders of worktrees that are gone, untouched for an hour.
           for old in "$base"/*/; do
             [ -f "$old/worktree" ] || continue
             [ -d "$(cat "$old/worktree")" ] && continue
             [ -n "$(find "$old" -maxdepth 0 -mmin +60 2>/dev/null)" ] && rm -rf "$old"
           done
-        else
-          nested=1
-          options+=(-IDEPackageSupportDisableManifestSandbox=YES)
-          settings+=(ENABLE_USER_SCRIPT_SANDBOXING=NO 'OTHER_SWIFT_FLAGS=$(inherited) -disable-sandbox')
         fi
         uuid='[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}'
 
@@ -305,7 +308,15 @@ public enum XcodeHelper {
               action=build-for-testing
             fi
             case "$arg" in
-              macos) destination="platform=macOS" ;;
+              macos)
+                # A macOS app's tests: Xcode starts their runner through launchd, outside any sandbox, and inside one it
+                # never connects. Platform runs this check outside its sandbox unless told otherwise.
+                if [ "$action" = test ] && [ -n "$checking" ]; then
+                  echo "A macOS app's tests can't run inside Platform's sandbox: Xcode starts their test runner through launchd."
+                  echo "Set this check's sandbox to Off in Settings › Commands (the default for it) to run them."
+                  exit 1
+                fi
+                destination="platform=macOS" ;;
               ios)
                 if [ "$action" = test ]; then
                   listed="$(xcrun simctl list devices available 2>&1)" || {

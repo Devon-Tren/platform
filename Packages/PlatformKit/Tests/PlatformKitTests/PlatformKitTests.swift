@@ -186,3 +186,44 @@ struct DictationTranscriptTests {
         #expect(DictationTranscript.composed(typed: "Ends with a space ", dictated: "") == "Ends with a space ")
     }
 }
+
+/// How the host runs a repository's command (`CheckSandbox` in PlatformEngine).
+struct CommandSandboxTests {
+    @Test func setupReachesTheInternetChecksOnlyThisMacAndXcodesMacTestsRunOutside() {
+        let check = CommandSpec(id: "test", executable: "/usr/local/bin/npm", arguments: ["test"])
+        #expect(check.effectiveSandbox(setup: false) == .local && check.effectiveSandbox(setup: true) == .internet)
+        // Xcode starts a macOS app's test runner through launchd: no sandbox follows it there.
+        let helper = "/Users/someone/Library/Application Support/Platform/tools/xcode.sh"
+        let macTests = CommandSpec(id: "xcode-test-app", executable: "/bin/bash", arguments: [helper, "test", "App.xcodeproj", "App", "macos"])
+        let iOSTests = CommandSpec(id: "xcode-test-app", executable: "/bin/bash", arguments: [helper, "test", "App.xcodeproj", "App", "ios"])
+        let macBuild = CommandSpec(id: "xcode-build-app", executable: "/bin/bash", arguments: [helper, "build", "App.xcodeproj", "App", "macos"])
+        #expect(macTests.defaultSandbox(setup: false) == .off)
+        #expect(iOSTests.defaultSandbox(setup: false) == .local && macBuild.defaultSandbox(setup: false) == .local)
+        let xcodebuild = CommandSpec(id: "x", executable: "/usr/bin/xcodebuild", arguments: ["-scheme", "App", "test"])
+        let simulator = CommandSpec(id: "x", executable: "/usr/bin/xcodebuild",
+                                    arguments: ["-scheme", "App", "-destination", "platform=iOS Simulator,name=iPhone 17", "test"])
+        #expect(xcodebuild.defaultSandbox(setup: false) == .off && simulator.defaultSandbox(setup: false) == .local)
+        // A pick in Settings wins.
+        var allowed = check
+        allowed.sandbox = .internet
+        #expect(allowed.effectiveSandbox(setup: false) == .internet)
+        var confined = macTests
+        confined.sandbox = .local
+        #expect(confined.effectiveSandbox(setup: false) == .local)
+    }
+
+    /// Configurations saved before there was a sandbox read the same, and encode the same, so an approved plan's
+    /// configuration hash doesn't change.
+    @Test func olderCommandsDecodeAndEncodeAsBefore() throws {
+        let old = #"{"id":"build","executable":"/usr/bin/make","arguments":["build"],"timeoutSeconds":60}"#
+        let spec = try JSONDecoder().decode(CommandSpec.self, from: Data(old.utf8))
+        #expect(spec.sandbox == nil)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        #expect(String(decoding: try encoder.encode(spec), as: UTF8.self)
+                == #"{"arguments":["build"],"executable":"\/usr\/bin\/make","id":"build","timeoutSeconds":60}"#)
+        var picked = spec
+        picked.sandbox = .off
+        #expect(try JSONDecoder().decode(CommandSpec.self, from: encoder.encode(picked)).sandbox == .off)
+    }
+}

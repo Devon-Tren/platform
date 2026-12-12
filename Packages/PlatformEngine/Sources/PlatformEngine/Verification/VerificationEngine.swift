@@ -4,14 +4,31 @@ import PlatformKit
 /// Runs one configured command and writes its combined output to a log file.
 public enum CommandRunner {
     /// SPEC §8: passes iff exit 0, no signal, no timeout, no cancel, no spawn error.
-    public static func run(_ spec: CommandSpec, cwd: String, environment: [String: String], logURL: URL) async -> CommandResult {
+    /// `sandbox`: how a repository's command is confined (`CheckSandbox`), with `cwd` its worktree; nil only for a
+    /// command that isn't the repository's.
+    public static func run(_ spec: CommandSpec, cwd: String, environment: [String: String], logURL: URL,
+                           sandbox: CheckSandbox.Use?) async -> CommandResult {
         let started = ContinuousClock.now
         func elapsed() -> TimeInterval {
             let duration = ContinuousClock.now - started
             return Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
         }
         try? FileManager.default.createDirectory(at: logURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        var log = "$ \(spec.executable) \(spec.arguments.joined(separator: " "))\n# cwd: \(cwd)\n\n"
+        var log = "$ \(spec.executable) \(spec.arguments.joined(separator: " "))\n# cwd: \(cwd)\n"
+        var launch = (executable: spec.executable, arguments: spec.arguments)
+        var environment = environment
+        if let sandbox {
+            switch sandbox.mode {
+            case .off:
+                log += "# sandbox: off (it runs as you)\n"
+            case .local, .internet:
+                launch = sandbox.sandbox.launch(spec, worktree: cwd, internet: sandbox.mode == .internet, writable: sandbox.writable)
+                environment["PLATFORM_OUTER_SANDBOX"] = "1"
+                log += "# sandbox: writes only the worktree, temporary folders and caches; reads no credentials; reaches "
+                    + (sandbox.mode == .internet ? "the internet" : "only this Mac") + "\n"
+            }
+        }
+        log += "\n"
 
         guard spec.executable.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: spec.executable) else {
             let message = "\(spec.executable) is not an executable file. Re-resolve executables in Settings."
@@ -22,7 +39,7 @@ public enum CommandRunner {
 
         do {
             let output = try await Subprocess.run(SpawnRequest(
-                executable: spec.executable, arguments: spec.arguments, cwd: cwd, environment: environment,
+                executable: launch.executable, arguments: launch.arguments, cwd: cwd, environment: environment,
                 timeout: .seconds(max(1, spec.timeoutSeconds)), leased: true
             ))
             if !output.stdout.isEmpty { log += output.stdout.joined(separator: "\n") + "\n" }
@@ -50,6 +67,7 @@ public struct VerificationRequest: Sendable {
     public var candidateCommit: String
     public var environment: [String: String]
     public var logDirectory: URL
+    public var sandbox: CheckSandbox
 }
 
 /// The optional external gate (SPEC §8). The real Map'd contract is not known yet.
@@ -73,7 +91,8 @@ public struct CommandMapdVerifier: ExternalVerifier {
             return MapdResult(status: .failed, error: "Map'd is enabled but no command is configured.")
         }
         let log = request.logDirectory.appendingPathComponent("verify-mapd.log")
-        let result = await CommandRunner.run(command, cwd: request.worktree, environment: request.environment, logURL: log)
+        let result = await CommandRunner.run(command, cwd: request.worktree, environment: request.environment, logURL: log,
+                                             sandbox: request.sandbox.use(command.effectiveSandbox(setup: false)))
         var report: String?
         // The log starts with a header that echoes the command line; the report is in the body.
         if let whole = try? String(contentsOf: log, encoding: .utf8),
@@ -92,10 +111,13 @@ public struct VerificationEngine: Sendable {
     public var git: GitManager
     public var config: ProjectConfig
     public var environment: [String: String]
+    /// Every command runs in it (`CheckSandbox`).
+    public var sandbox: CheckSandbox
 
-    public init(git: GitManager, config: ProjectConfig) {
+    public init(git: GitManager, config: ProjectConfig, sandbox: CheckSandbox = CheckSandbox()) {
         self.git = git
         self.config = config
+        self.sandbox = sandbox
         environment = ShellEnvironment.childEnvironment(path: config.childPATH)
         environment["CI"] = "1"
     }
@@ -143,7 +165,8 @@ public struct VerificationEngine: Sendable {
         for (index, command) in config.setupCommands.enumerated() {
             if Task.isCancelled { return finish("Cancelled.") }
             let result = await CommandRunner.run(command, cwd: worktree, environment: environment,
-                                                 logURL: logDirectory.appendingPathComponent("verify-setup-\(index + 1)-\(Self.safe(command.id)).log"))
+                                                 logURL: logDirectory.appendingPathComponent("verify-setup-\(index + 1)-\(Self.safe(command.id)).log"),
+                                                 sandbox: sandbox.use(command.effectiveSandbox(setup: true)))
             guard result.passed else {
                 var failed = result
                 failed.commandID = "setup:\(command.id)"
@@ -157,8 +180,10 @@ public struct VerificationEngine: Sendable {
         for (index, command) in config.verificationCommands.enumerated() {
             if Task.isCancelled { return finish("Cancelled.") }
             let started = Date()
+            let confined = sandbox.use(command.effectiveSandbox(setup: false))
             var result = await CommandRunner.run(command, cwd: worktree, environment: environment,
-                                                 logURL: logDirectory.appendingPathComponent("verify-\(index + 1)-\(Self.safe(command.id)).log"))
+                                                 logURL: logDirectory.appendingPathComponent("verify-\(index + 1)-\(Self.safe(command.id)).log"),
+                                                 sandbox: confined)
             // A failure is run once more on the same commit before it counts: a check that passes then is flaky (a timing
             // test on a busy Mac), not the work's failure. It still has to pass, and the reviewer sees the failed run. Not
             // when the failed run changed the worktree (a snapshot test recording its reference): a second run would pass
@@ -169,7 +194,8 @@ public struct VerificationEngine: Sendable {
                 await onProgress(result)
                 Self.removeCreated(in: worktree, since: started)
                 var again = await CommandRunner.run(command, cwd: worktree, environment: environment,
-                                                    logURL: logDirectory.appendingPathComponent("verify-\(index + 1)-\(Self.safe(command.id))-again.log"))
+                                                    logURL: logDirectory.appendingPathComponent("verify-\(index + 1)-\(Self.safe(command.id))-again.log"),
+                                                    sandbox: confined)
                 if again.passed {
                     again.failedFirstLog = result.logPath
                     result = again
@@ -184,12 +210,14 @@ public struct VerificationEngine: Sendable {
         if config.mapd.enabled {
             // Enabled but unusable is a failure; the disabled stub is never substituted silently.
             mapd = await CommandMapdVerifier(command: config.mapd.command).verify(VerificationRequest(
-                taskID: taskID, worktree: worktree, candidateCommit: candidateCommit, environment: environment, logDirectory: logDirectory
+                taskID: taskID, worktree: worktree, candidateCommit: candidateCommit, environment: environment, logDirectory: logDirectory,
+                sandbox: sandbox
             ))
             if let problem = await candidateProblem(worktree: worktree, candidate: candidateCommit) { return finish(problem) }
         } else {
             mapd = await DisabledMapdVerifier().verify(VerificationRequest(
-                taskID: taskID, worktree: worktree, candidateCommit: candidateCommit, environment: environment, logDirectory: logDirectory
+                taskID: taskID, worktree: worktree, candidateCommit: candidateCommit, environment: environment, logDirectory: logDirectory,
+                sandbox: sandbox
             ))
         }
         return finish(nil)

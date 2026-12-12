@@ -638,16 +638,56 @@ public struct CommandSpec: Codable, Sendable, Hashable, Identifiable {
     public var executable: String      // absolute path after resolution
     public var arguments: [String]
     public var timeoutSeconds: Int
+    /// How the host runs it, as picked in Settings › Commands; nil: its kind's default (`defaultSandbox(setup:)`).
+    public var sandbox: CommandSandbox?
 
-    public init(id: String, executable: String, arguments: [String] = [], timeoutSeconds: Int = 180) {
+    public init(id: String, executable: String, arguments: [String] = [], timeoutSeconds: Int = 180, sandbox: CommandSandbox? = nil) {
         self.id = id
         self.executable = executable
         self.arguments = arguments
         self.timeoutSeconds = timeoutSeconds
+        self.sandbox = sandbox
     }
 
     public var displayString: String {
         ([(executable as NSString).lastPathComponent] + arguments).joined(separator: " ")
+    }
+
+    /// The sandbox it runs in: the one picked for it, else its kind's default.
+    public func effectiveSandbox(setup: Bool) -> CommandSandbox { sandbox ?? defaultSandbox(setup: setup) }
+
+    /// Setup reaches the internet (installs need their registries); checks, the gate and the screenshot command reach
+    /// only this Mac. Xcode's tests of a macOS app run outside the sandbox: Xcode starts their test runner through
+    /// launchd, which no sandbox follows, so one around them would only be one in name (and the runner can't connect).
+    public func defaultSandbox(setup: Bool) -> CommandSandbox {
+        if setup { return .internet }
+        return runsMacTestsInXcode ? .off : .local
+    }
+
+    /// Platform's Xcode helper testing a macOS app (`xcode.sh test <project> <scheme> macos`), or `xcodebuild` running
+    /// tests anywhere but on a simulator.
+    public var runsMacTestsInXcode: Bool {
+        let program = (executable as NSString).lastPathComponent
+        if program == "bash", let script = arguments.first, script.hasSuffix("/tools/xcode.sh") {
+            return arguments.count >= 5 && arguments[1] == "test" && arguments[4] == "macos"
+        }
+        guard program == "xcodebuild", arguments.contains(where: { $0 == "test" || $0 == "test-without-building" }) else { return false }
+        return !arguments.contains { $0.contains("Simulator") }
+    }
+}
+
+/// How the host runs a repository's command: inside Platform's sandbox (it writes only the task's worktree, temporary
+/// folders and developer caches, and reads no credentials), reaching only this Mac or the internet too; or outside it,
+/// as you.
+public enum CommandSandbox: String, Codable, Sendable, Hashable, CaseIterable {
+    case local, internet, off
+
+    public var title: String {
+        switch self {
+        case .local: "This Mac"
+        case .internet: "Internet"
+        case .off: "Off"
+        }
     }
 }
 

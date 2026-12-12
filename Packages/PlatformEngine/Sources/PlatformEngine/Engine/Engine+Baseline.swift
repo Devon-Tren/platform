@@ -46,7 +46,8 @@ extension Engine {
     func checkBaseline(commandID: String, base: String, project: Project) async -> BaselineResult? {
         let key = Self.baselineKey(commandID: commandID, base: base, project: project)
         if let running = baselineChecks[key] { return await running.value }
-        let check = Task { await Self.runBaseline(commandID: commandID, base: base, project: project) }
+        let sandbox = checkSandbox
+        let check = Task { await Self.runBaseline(commandID: commandID, base: base, project: project, sandbox: sandbox) }
         baselineChecks[key] = check
         let result = await withTaskCancellationHandler { await check.value } onCancel: { check.cancel() }
         if result == nil, baselineChecks[key] == check { baselineChecks[key] = nil }
@@ -57,8 +58,9 @@ extension Engine {
         "\(base)|\(ConfigHash.compute(project.config))|\(commandID)"
     }
 
-    /// In a throwaway detached worktree at `base` (no branch is touched), with the same environment as verification.
-    static func runBaseline(commandID: String, base: String, project: Project) async -> BaselineResult? {
+    /// In a throwaway detached worktree at `base` (no branch is touched), with the same environment and sandbox as
+    /// verification.
+    static func runBaseline(commandID: String, base: String, project: Project, sandbox: CheckSandbox) async -> BaselineResult? {
         let config = project.config
         let setupID = commandID.hasPrefix("setup:") ? String(commandID.dropFirst("setup:".count)) : nil
         let command = setupID == nil ? config.verificationCommands.first { $0.id == commandID } : nil
@@ -71,28 +73,30 @@ extension Engine {
         let logs = project.paths.root.appendingPathComponent("baseline/\(name)", isDirectory: true)
         do { try await git.addDetachedWorktree(repository: root, path: worktree, commit: base) } catch { return nil }
         let result = await run(setup: config.setupCommands, stoppingAfter: setupID, command: command, in: worktree,
-                               environment: VerificationEngine(git: git, config: config).environment, logs: logs, git: git)
+                               environment: VerificationEngine(git: git, config: config).environment, sandbox: sandbox, logs: logs, git: git)
         try? await git.removeWorktree(repository: root, path: worktree)
         return result
     }
 
     private static func run(setup: [CommandSpec], stoppingAfter setupID: String?, command: CommandSpec?, in worktree: String,
-                            environment: [String: String], logs: URL, git: GitManager) async -> BaselineResult? {
+                            environment: [String: String], sandbox: CheckSandbox, logs: URL, git: GitManager) async -> BaselineResult? {
         func tail(_ result: CommandResult) -> [String] {
             let log = (try? String(contentsOfFile: result.logPath, encoding: .utf8)) ?? result.error ?? ""
             return Array(log.split(separator: "\n", omittingEmptySubsequences: false).map(String.init).suffix(20))
         }
         for (index, spec) in setup.enumerated() {
             let result = await CommandRunner.run(spec, cwd: worktree, environment: environment,
-                                                 logURL: logs.appendingPathComponent("setup-\(index + 1)-\(VerificationEngine.safe(spec.id)).log"))
+                                                 logURL: logs.appendingPathComponent("setup-\(index + 1)-\(VerificationEngine.safe(spec.id)).log"),
+                                                 sandbox: sandbox.use(spec.effectiveSandbox(setup: true)))
             if result.error == "Cancelled." || Task.isCancelled { return nil }
             if !result.passed { return BaselineResult(failsOnBase: true, commandID: "setup:\(spec.id)", tail: tail(result)) }
             if spec.id == setupID { return BaselineResult(failsOnBase: false, commandID: "setup:\(spec.id)", tail: tail(result)) }
         }
         guard let command else { return nil }
         let started = Date()
+        let confined = sandbox.use(command.effectiveSandbox(setup: false))
         let result = await CommandRunner.run(command, cwd: worktree, environment: environment,
-                                             logURL: logs.appendingPathComponent("verify-\(VerificationEngine.safe(command.id)).log"))
+                                             logURL: logs.appendingPathComponent("verify-\(VerificationEngine.safe(command.id)).log"), sandbox: confined)
         if result.error == "Cancelled." || Task.isCancelled { return nil }
         // A failure here is run once more, like verification: one that passes then is flaky, not a broken branch. Not
         // when the failed run wrote into the worktree: a second run would pass on what it wrote. Ignored files it created
@@ -100,7 +104,7 @@ extension Engine {
         if VerificationEngine.worthRunningAgain(result), (try? await git.inspect(worktree))?.isClean == true {
             VerificationEngine.removeCreated(in: worktree, since: started)
             let again = await CommandRunner.run(command, cwd: worktree, environment: environment,
-                                                logURL: logs.appendingPathComponent("verify-\(VerificationEngine.safe(command.id))-again.log"))
+                                                logURL: logs.appendingPathComponent("verify-\(VerificationEngine.safe(command.id))-again.log"), sandbox: confined)
             if again.error == "Cancelled." || Task.isCancelled { return nil }
             if again.passed { return BaselineResult(failsOnBase: false, commandID: command.id, tail: tail(result), intermittent: true) }
         }

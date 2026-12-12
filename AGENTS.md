@@ -89,6 +89,21 @@ packages are picked up by SwiftPM automatically). Do not hand-edit `Platform.xco
   that passes then is flaky (`CommandResult.failedFirstLog`), still had to pass, and the reviewer is shown every failed
   run and judges whether the change could cause it. The baseline check re-runs a failure on the base the same way, so a
   flaky check never passes for a broken branch. No command is ever skipped.
+- **Checks run in a sandbox.** Setup, verification, the Map'd gate, screenshot commands, the baseline check and the
+  worker's `check` and `look` run code an agent wrote, so the host runs each inside `/usr/bin/sandbox-exec`
+  (`CheckSandbox`, with `run`'s profile, `WorkerTools.sandboxProfile`), around the whole command: writes only the
+  worktree (never its `.git` link), temporary folders and developer caches, never Platform's own folders (a screenshot
+  command also its pictures folder); no reads of credentials (`AgentSandbox.credentials`, keychains) or of what is in
+  Platform's data folder beyond the worktree and its `tools/` helpers (contents only: Node resolves paths through the
+  folders above the worktree); no SSH agent or Docker socket, no Launch Services or Apple Events. Network, per command
+  (`CommandSpec.sandbox`, Settings › Commands, part of the approved configuration): setup reaches the internet,
+  checks, the gate and screenshots reach only this Mac (no DNS). Why: an install needs its registry, and a dependency
+  the change adds must install before its checks can pass; the checks are where the agent's code runs, and with no
+  way out nothing it can read leaves the Mac (a credential list is never complete). The user may let a check reach the
+  internet or set it Off (runs as the user); Xcode's macOS app tests default to Off (`runsMacTestsInXcode`): launchd
+  starts their runner, which no sandbox follows and which never connects from inside one. The worker's `check` runs
+  each check as verification does; inside Codex's sandbox, where another can't start, that one confines it. The
+  re-run of a failed check (`worthRunningAgain`, `removeCreated`) and the baseline check run in the same sandbox.
 - **Usage limits.** A run the CLI refused for its usage limit never uses up a try (`hitQuotaLimit`: the CLI's own
   report or its message). When every AI is at its limit (`everyAILimited`), nothing new starts and a stopped task waits
   for the first reset (`AgentTask.retryAfter`) instead of going back and forth between refused AIs. A refused run
@@ -159,15 +174,18 @@ Agent CLI invocations (`Packages/PlatformEngine/Sources/PlatformEngine/Agents/`,
   as a worker also the task's worktree (never its `.git` link); never the worker-tools folder; no credentials. They may
   take tasks (`workerAdapter(for:)`) with no host scripts (a sandbox can't start inside theirs); Platform runs the
   checks and another AI reviews. `AgentAdapters.adapter(for:)` must never return one.
-- Inside `run`, `swift` and `xcodebuild` are bash functions (`WorkerTools.toolPrelude`) that turn off their own
+- Inside `run` and the checks' sandbox, `swift` and `xcodebuild` are bash functions (`WorkerTools.toolPrelude`; a
+  check that is `swift` or `xcodebuild` itself goes through them too, `CheckSandbox.dispatch`) that turn off their own
   sandboxes (package manifests, plugins, build scripts, macros) and code signing, because a sandbox can't start inside
-  `run`'s; `run`'s sandbox still confines everything they do. Platform's Xcode helper (`tools/xcode.sh` in its support
+  another; the sandbox around them still confines everything they do. `PLATFORM_OUTER_SANDBOX=1` tells Platform's
+  helpers they are in it: Chrome starts with `--no-sandbox`, and the Xcode helper still runs iOS tests (and refuses a
+  macOS app's, which can't run there). Platform's Xcode helper (`tools/xcode.sh` in its support
   folder, `XcodeHelper`) builds without signing into a per-worktree folder in the temporary folder, does the same only
   when it finds itself inside a sandbox, and takes iOS pictures on simulators in a device set of its own. **Start a
   SwiftUI App** (`XcodeStarter`) runs only in a repository with no checks and no active plan, never replaces a file,
   and the host commits only the files it wrote.
 - Screenshot commands run like verification commands (the child environment, a time limit, the run's process group,
-  so a dev server never outlives them). Platform's web helper lives in its support folder (`tools/web-screens.sh`),
+  so a dev server never outlives them, and the checks' sandbox). Platform's web helper lives in its support folder (`tools/web-screens.sh`),
   outside every folder an agent can write, uses a throwaway browser profile, and downloads nothing (a front end's
   dependencies come from setup commands). `look` is given to Claude Code workers only. A screenshot command is
   adopted after a merge only when that task brought it in (`Screenshots.Found.alreadyThere`), and setup never

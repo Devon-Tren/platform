@@ -35,9 +35,12 @@ read-only run.
   sandbox that writes only the task's worktree, reads none of your keys or logins, and never plans or reviews.
 - **No secrets in the environment.** Agents get an allowlisted environment (no API-key variables), and nothing
   logs prompts, keys or the environment.
-- **Checks run as you.** The repository's own build and test commands verify each change with your permissions, on
-  code an agent wrote, so use Platform with repositories and agents you trust. [SECURITY.md](SECURITY.md) has the
-  details and how to report a problem.
+- **Checks run in a sandbox too.** The repository's own setup, build, test and lint commands verify each change by
+  running code an agent wrote, so they run inside a macOS sandbox as well: they write only the task's worktree,
+  temporary folders and build caches, read none of your keys or logins, and can't use an SSH agent or Docker. Setup
+  reaches the internet (installs need it); checks reach only this Mac unless you allow one more. Xcode's macOS app
+  tests are the exception: macOS starts their test runner outside any sandbox, so they run as you. Use Platform with
+  repositories and agents you trust; [SECURITY.md](SECURITY.md) has the details and how to report a problem.
 
 ## Why it isn't on the Mac App Store
 
@@ -547,16 +550,17 @@ default model, thinking effort and (for Codex) service tier are passed on. Codex
 Six switches under **What agents can do** (all on by default, for every repository):
 
 - **Run the checks while they work.** Each worker gets a `check` script that runs the repository's
-  verification commands (and the Map'd gate) exactly as the host will: same commands, order, environment and
-  time limits. Workers run it, fix what fails and run it again before they hand in. Codex runs it inside its own
-  sandbox. The host still verifies every change itself.
+  verification commands (and the Map'd gate) exactly as the host will: same commands, order, environment, time
+  limits and sandbox (below). Workers run it, fix what fails and run it again before they hand in. Codex runs it
+  inside its own sandbox, where Platform's can't start. The host still verifies every change itself.
 - **Run their own commands, in a sandbox.** Claude Code workers get `run '<command>'`: any shell command in their
   worktree, the way an engineer works: reproduce a failure before fixing it, run the one test that matters, print
   what they're unsure of, try a small script, start a server and call it. Everything runs under macOS's
   `sandbox-exec`: it writes only the worktree (never its `.git`), temporary folders and build caches; reads no
-  credentials (SSH and GPG keys, cloud and GitHub logins, keychains, the agents' own logins) and none of Platform's
-  data; reaches only this Mac (no internet, no DNS, so nothing is downloaded, pushed or sent); gets the same
-  environment as the checks; and stops after 10 minutes with everything it started. `swift build|test|run` and
+  credentials (SSH and GPG keys, cloud and GitHub logins, keychains, the agents' own logins) and nothing in
+  Platform's data folder but the worktree; can't reach an SSH agent or Docker; reaches only this Mac (no internet,
+  no DNS, so nothing is downloaded, pushed or sent); gets the same environment as the checks; and stops after 10
+  minutes with everything it started. `swift build|test|run` and
   `xcodebuild` work there too: Platform turns off their own sandboxes (a sandbox can't start inside another) and code
   signing (it needs the keychain), and `run`'s sandbox still confines them. Codex already runs commands in its own
   sandbox.
@@ -607,6 +611,30 @@ Six switches under **What agents can do** (all on by default, for every reposito
 Platform's Claude Code runs never load your own Claude Code settings files (their extra folders and allow rules
 would reach past the worktree); your default model and effort are still passed on.
 
+### The checks' sandbox
+
+Setup, the verification commands, the Map'd gate, the screenshot command and the check on the commit a task started
+from all run what an agent wrote, so the host runs each one inside `run`'s sandbox, around the whole command and
+everything it starts: it writes only the task's worktree (never its `.git` link), temporary folders and build caches
+(npm, pnpm, Yarn, Bun, pip and uv, SwiftPM, Cargo, Go, DerivedData), never Platform's own folders (a screenshot
+command also writes its pictures); reads no credentials and nothing in Platform's data folder but the worktree and
+Platform's own helpers; never reaches an SSH agent (macOS's, GPG's, 1Password's, Secretive's) or Docker; and can't
+open apps or send Apple Events. Each command's log says how it ran. `swift` and `xcodebuild` turn their own
+sandboxes and code signing off inside it, headless Chrome starts without its own, and Xcode's iOS tests still run on
+the simulator.
+
+What a command may reach is set per command in Settings → Commands → Sandbox:
+
+| | Default for | Reaches |
+|---|---|---|
+| **This Mac** | verification commands, the Map'd gate, the screenshot command | local servers and sockets only: no internet, no DNS. Nothing a check can read leaves the Mac, and a check can't download something new to run |
+| **Internet** | setup commands | everywhere: installs need their registries, and a dependency the change adds must install before its checks can pass |
+| **Off** | Xcode's tests of a macOS app | runs as you, as before the sandbox: Xcode starts a macOS test runner through launchd, which no sandbox follows (and inside one it never connects) |
+
+Allow a check the internet when it can't do without (a build that fetches web fonts, a test against a live
+service), or set a check Off when it needs something the sandbox keeps away (Docker for a test database). Both are
+part of the configuration a plan is approved with, so no agent can change them.
+
 ## macOS and iOS apps
 
 Platform works on Swift apps in Xcode projects the way it works on anything else: each task in its own worktree,
@@ -615,7 +643,7 @@ checked and reviewed before it merges.
 | | |
 |---|---|
 | **Checks** | An `.xcodeproj` or `.xcworkspace` at the top or one folder down (`ios/`, `App/`) gives each app a check: its scheme's tests when the scheme runs any (macOS apps on this Mac, iOS apps on an iPhone simulator), otherwise a build. A target that runs on both gets one for each. Swift packages from the network get a setup command that resolves them. Find Checks (or Settings → Commands → Detect) picks them up in a repository you already opened. |
-| **The helper** | The checks run Platform's `tools/xcode.sh` (in its support folder, where no agent can write). It builds each worktree in its own folder in the temporary folder, so the worker's `check` and the host's verification share one incremental build and nothing lands in the worktree. It builds without code signing and shows only errors, failed tests and the result, with the full log's path. For iOS tests it uses an iPhone simulator that is already running, or starts one, waits until it has settled and shuts it down again, one test run at a time; a simulator that couldn't start the app gets one more try, a failing test doesn't. Inside another sandbox, such as Codex's `check`, tests can't start, so it builds the app and its tests and the host runs them when the worker is done. |
+| **The helper** | The checks run Platform's `tools/xcode.sh` (in its support folder, where no agent can write). It builds each worktree in its own folder in the temporary folder, so the worker's `check` and the host's verification share one incremental build and nothing lands in the worktree. It builds without code signing and shows only errors, failed tests and the result, with the full log's path. For iOS tests it uses an iPhone simulator that is already running, or starts one, waits until it has settled and shuts it down again, one test run at a time; a simulator that couldn't start the app gets one more try, a failing test doesn't. In the checks' sandbox iOS tests still run (the simulator runs them); a macOS app's tests run outside it by default, because macOS starts their runner. Inside another sandbox, such as Codex's `check`, tests can't start, so it builds the app and its tests and the host runs them when the worker is done. |
 | **Workers** | They're told how the project takes new files (folders Xcode keeps in sync, `project.pbxproj` entries, or XcodeGen's `project.yml` and `xcodegen generate`) and to add Swift Testing tests. In `run` they can use `xcodebuild` and `swift` directly. |
 | **Pictures** | An iOS app is opened on Platform's own simulator after each interface change, for the worker (`look`) and the reviewer. |
 | **A new app** | In a repository with no checks, **Start a SwiftUI App** (Mac, iPhone and iPad, or both) writes a SwiftUI app with a test target (folders Xcode keeps in sync, Swift Testing) and commits it, without touching anything else. Its build and tests become the checks, so the first plan has something to pass. It never replaces a file. |

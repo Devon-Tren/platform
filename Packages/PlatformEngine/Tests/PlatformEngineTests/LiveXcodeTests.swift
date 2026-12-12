@@ -114,7 +114,8 @@ struct LiveXcodeTests {
         #expect(try await git.inspect(repository).isClean)
         let verify = try #require(config.verificationCommands.first)
         let result = await CommandRunner.run(verify, cwd: repository, environment: ProcessInfo.processInfo.environment,
-                                             logURL: support.appendingPathComponent("final-check.log"))
+                                             logURL: support.appendingPathComponent("final-check.log"),
+                                             sandbox: CheckSandbox(supportDirectory: support.path).use(verify.effectiveSandbox(setup: false)))
         #expect(result.passed, "the merged app doesn't pass its check: \(result.error ?? "")")
     }
 }

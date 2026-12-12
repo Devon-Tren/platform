@@ -2,9 +2,10 @@ import Foundation
 import PlatformKit
 
 /// Scripts the host writes for one worker run, so the worker can do what the host would do after it, while it works:
-/// - `check` runs the repository's checks exactly as verification will (same commands, order, environment variables
-///   and time limits, stopping at the first failure); `check <id>` runs one;
-/// - `look` runs the repository's screenshot command into the run's screenshots folder and lists the pictures;
+/// - `check` runs the repository's checks exactly as verification will (same commands, order, environment variables,
+///   time limits and sandbox, stopping at the first failure); `check <id>` runs one;
+/// - `look` runs the repository's screenshot command into the run's screenshots folder, in the same sandbox as the
+///   host's pictures, and lists the pictures;
 /// - `run '<command>'` runs any command the worker wants, to investigate and experiment, inside a sandbox
 ///   (`sandboxProfile`): it writes only the worktree, temporary folders and build caches, reads no credentials, and
 ///   reaches only this Mac, so nothing can be downloaded, pushed or sent. Whatever it starts stops when it ends;
@@ -48,22 +49,33 @@ public struct WorkerTools: Sendable {
         URL(fileURLWithPath: home).appendingPathComponent("Library/Caches/Platform/worker-tools", isDirectory: true)
     }
 
-    /// Nil when there is nothing to run, or the folder's path can't be written as a plain command.
+    /// Nil when there is nothing to run, or the folder's path can't be written as a plain command. `sandbox` is the one
+    /// the host's checks run in (by default, the one for `home`).
     public static func make(runID: UUID, worktree: String, checks: [CommandSpec], screenshot: CommandSpec?, screens: URL?,
                             path: String, runCommands: Bool = false, browse: CommandSpec? = nil,
-                            home: String = NSHomeDirectory()) throws -> WorkerTools? {
+                            home: String = NSHomeDirectory(), sandbox: CheckSandbox? = nil) throws -> WorkerTools? {
         guard !checks.isEmpty || screenshot != nil || runCommands || browse != nil else { return nil }
+        let sandbox = sandbox ?? CheckSandbox(home: home)
         let directory = root(home: home).appendingPathComponent(String(runID.uuidString.prefix(8)).lowercased(), isDirectory: true)
         guard RunCapabilities.isExact(directory.path + "/check") else { return nil }
         try? FileManager.default.removeItem(at: directory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
 
+        // The checks' sandbox, as verification runs each command: its profile, or "" for one that runs outside it.
+        func profile(for command: CommandSpec, named name: String, writable: [String] = []) throws -> String {
+            let mode = command.effectiveSandbox(setup: false)
+            guard mode != .off else { return "" }
+            let url = directory.appendingPathComponent(name + (mode == .internet ? "-internet" : "") + ".sb")
+            try write(sandbox.profile(worktree: worktree, internet: mode == .internet, writable: writable), to: url)
+            return url.path
+        }
         var checkPath: String?
         var ids: [String] = []
         if !checks.isEmpty {
             let url = directory.appendingPathComponent("check")
-            try write(checkScript(worktree: worktree, checks: checks, path: path), to: url)
+            let profiles = try checks.map { try profile(for: $0, named: "check") }
+            try write(checkScript(worktree: worktree, checks: checks, profiles: profiles, path: path), to: url)
             checkPath = url.path
             ids = checks.map(\.id).filter(isPlainID)
         }
@@ -72,14 +84,15 @@ public struct WorkerTools: Sendable {
         if let screenshot, let screens {
             try FileManager.default.createDirectory(at: screens, withIntermediateDirectories: true)
             let url = directory.appendingPathComponent("look")
-            try write(lookScript(worktree: worktree, command: screenshot, screens: screens.path, path: path), to: url)
+            let lookProfile = try profile(for: screenshot, named: "look", writable: [screens.path])
+            try write(lookScript(worktree: worktree, command: screenshot, screens: screens.path, profile: lookProfile, path: path), to: url)
             lookPath = url.path
             screensPath = screens.path
         }
         var runPath: String?
         if runCommands {
             let profile = directory.appendingPathComponent("run.sb")
-            try write(sandboxProfile(worktree: worktree, home: home), to: profile)
+            try write(sandboxProfile(worktree: worktree, home: home, platformData: [sandbox.supportDirectory]), to: profile)
             let url = directory.appendingPathComponent("run")
             try write(runScript(worktree: worktree, profile: profile.path, path: path), to: url)
             runPath = url.path
@@ -91,7 +104,8 @@ public struct WorkerTools: Sendable {
             try FileManager.default.createDirectory(at: screens, withIntermediateDirectories: true)
             let profile = directory.appendingPathComponent("browse.sb")
             try write(sandboxProfile(worktree: worktree, home: home, writable: [screens.path],
-                                     readable: [screens.path, (helper as NSString).deletingLastPathComponent]), to: profile)
+                                     readable: [screens.path, (helper as NSString).deletingLastPathComponent],
+                                     platformData: [sandbox.supportDirectory]), to: profile)
             let url = directory.appendingPathComponent("browse")
             try write(browseScript(worktree: worktree, command: browse, screens: screens.path, profile: profile.path, path: path), to: url)
             browsePath = url.path
@@ -195,9 +209,30 @@ public struct WorkerTools: Sendable {
     /// Runs a command with a time limit; SIGALRM ends it like the host's timeout.
     private static let limited = "/usr/bin/perl -e 'alarm shift @ARGV; exec @ARGV or die \"Could not start $ARGV[0]: $!\\n\"'"
 
-    static func checkScript(worktree: String, checks: [CommandSpec], path: String) -> String {
+    /// The lines that define `confined <limit> <profile> <program> <arguments...>`: it runs a repository command the way
+    /// the host does, with the child environment and a time limit, in the checks' sandbox (`CheckSandbox`) unless its
+    /// profile is "" (it runs outside the sandbox) or this script already runs inside another sandbox (Codex's), where a
+    /// second can't start and the one around it confines the command instead.
+    static func confinedPrelude(path: String) -> String {
+        """
+        wrapper=\(quote(CheckSandbox.script))
+        nested=""
+        /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true 2>/dev/null || nested=1
+        confined() {
+          local limit="$1" profile="$2"; shift 2
+          if [ -z "$profile" ] || [ -n "$nested" ]; then
+            \(environmentPrefix(path: path)) \(limited) "$limit" "$@"
+          else
+            \(environmentPrefix(path: path)) PLATFORM_OUTER_SANDBOX=1 \(limited) "$limit" /usr/bin/sandbox-exec -f "$profile" /bin/bash -c "$wrapper" "$@"
+          fi
+        }
+        """
+    }
+
+    /// `profiles[i]` is the sandbox profile check `i` runs in, or "" when it runs outside the sandbox.
+    static func checkScript(worktree: String, checks: [CommandSpec], profiles: [String], path: String) -> String {
         let functions = checks.enumerated().map { index, spec in
-            "check_\(index + 1)() { run \(quote(spec.id)) \(quote(display(spec))) \(max(1, spec.timeoutSeconds)) "
+            "check_\(index + 1)() { run \(quote(spec.id)) \(quote(display(spec))) \(max(1, spec.timeoutSeconds)) \(quote(profiles[index])) "
                 + ([spec.executable] + spec.arguments).map(quote).joined(separator: " ") + "; }"
         }.joined(separator: "\n")
         let all = checks.indices.map { "check_\($0 + 1) || exit 1" }.joined(separator: "\n    ")
@@ -207,13 +242,14 @@ public struct WorkerTools: Sendable {
         return """
         #!/bin/bash
         # Written by Platform for one task attempt. Runs this repository's checks the way the host will verify the
-        # change: same commands, order, environment and time limits, stopping at the first failure.
+        # change: same commands, order, environment, time limits and sandbox, stopping at the first failure.
         cd \(quote(worktree)) || { echo "The task's worktree is gone."; exit 1; }
+        \(confinedPrelude(path: path))
         run() {
-          local id="$1" shown="$2" limit="$3"; shift 3
+          local id="$1" shown="$2" limit="$3" profile="$4"; shift 4
           local log; log="$(mktemp "${TMPDIR:-/tmp}/platform-check.XXXXXX")" || exit 1
           echo "── $id: $shown"
-          \(environmentPrefix(path: path)) \(limited) "$limit" "$@" >"$log" 2>&1
+          confined "$limit" "$profile" "$@" >"$log" 2>&1
           local code=$?
           local lines; lines=$(wc -l <"$log" | tr -d ' ')
           if [ "$lines" -gt 150 ]; then echo "… $((lines - 150)) earlier lines not shown"; fi
@@ -237,54 +273,77 @@ public struct WorkerTools: Sendable {
     }
 
     /// What `run` may do: everything a build or test needs, nothing that leaves this Mac or touches what isn't the task's.
-    /// - writes: the worktree (not its `.git` link), temporary folders and developer caches (npm, pip, SwiftPM,
-    ///   DerivedData), never Platform's own folders;
-    /// - reads: everything but credentials (SSH and GPG keys, cloud and GitHub logins, keychains, the agents' own
-    ///   logins) and Platform's own data, except the task's worktree, which lives in Platform's folder (later rules
-    ///   win);
+    /// The host's checks run in it too (`CheckSandbox`).
+    /// - writes: the worktree (not its `.git` link), temporary folders and developer caches (npm, pip, SwiftPM, Cargo,
+    ///   Go, DerivedData), never Platform's own folders;
+    /// - reads: everything but credentials (`AgentSandbox.credentials` and keychains) and what is in Platform's own
+    ///   folders, except the task's worktree, which lives there. Platform's folders hide their contents, not that they
+    ///   exist: tools that resolve a path (Node's `realpath`) look at every folder above the worktree;
     /// - network: this Mac only (a dev server and the tests that call it), and local sockets; not even DNS lookups
-    ///   (`localhost` still resolves from /etc/hosts), so nothing leaves through a name either.
-    /// `writable` and `readable` add folders of Platform's own (the pictures and the web helper, for `browse`).
-    static func sandboxProfile(worktree: String, home: String, writable extraWritable: [String] = [], readable extraReadable: [String] = []) -> String {
+    ///   (`localhost` still resolves from /etc/hosts), so nothing leaves through a name either. With `internet` (setup,
+    ///   and checks the user allowed it), everywhere;
+    /// - never the sockets that would act with the user's keys or outside any sandbox: SSH and GPG agents, Docker; and
+    ///   it can't have macOS open an app or a file (Launch Services) or send Apple Events, which would run outside it.
+    ///   (macOS already refuses to start launchd jobs from inside a sandbox like this one.)
+    /// A rule for one kind of read wins over `file-read*` whatever their order, so credentials are refused both ways,
+    /// after the folders a command may read.
+    /// `writable` and `readable` add folders of Platform's own (the pictures and the web helper, for `browse`);
+    /// `platformData` adds Platform's data folder when it isn't in its usual place.
+    static func sandboxProfile(worktree: String, home: String, writable extraWritable: [String] = [], readable extraReadable: [String] = [],
+                               platformData extraPlatformData: [String] = [], internet: Bool = false) -> String {
         func literal(_ path: String) -> String {
             "\"" + path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
         }
         func real(_ path: String) -> String { ProfileAdapter.realPath(path) }
-        let writable = [worktree, "/private/tmp", "/private/var/folders", home + "/Library/Caches", home + "/.cache", home + "/.npm",
-                        home + "/Library/Developer/Xcode/DerivedData", home + "/.swiftpm"].map { "(subpath \(literal(real($0))))" }
-        let readable = ([worktree] + extraReadable).map { "(subpath \(literal(real($0))))" }
-        let alsoWritable = extraWritable.isEmpty ? "" : "\n(allow file-write* " + extraWritable.map { "(subpath \(literal(real($0))))" }.joined(separator: " ") + ")"
-        let secrets = [".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".config/gh", ".config/gcloud", ".netrc",
-                       ".git-credentials", "Library/Keychains", ".claude", ".codex", ".kimi-code", "Library/Application Support/Platform",
-                       "Library/Caches/Platform"].map { "(subpath \(literal(real(home + "/" + $0))))" }
+        func subpaths(_ paths: [String]) -> String { paths.map { "(subpath \(literal(real($0))))" }.joined(separator: " ") }
+        let caches = ["Library/Caches", ".cache", ".npm", "Library/pnpm", ".bun/install/cache", ".yarn/berry/cache", "Library/Developer/Xcode/DerivedData",
+                      ".swiftpm", ".cargo/registry", ".cargo/git", "go/pkg/mod"].map { home + "/" + $0 }
+        let platform = AgentSandbox.platformData.map { home + "/" + $0 } + extraPlatformData
+        let credentials = (AgentSandbox.credentials + ["Library/Keychains"]).map { home + "/" + $0 }
+        // Agents that sign with the user's keys, and daemons that run whatever they're asked outside any sandbox.
+        let agents = [".ssh", ".gnupg", ".docker", ".orbstack", ".colima", "Library/Group Containers/2BUA8C4S2C.com.1password",
+                      "Library/Containers/com.maxgoedjen.Secretive.SecretAgent"].map { home + "/" + $0 }
+        let network = internet ? "" : """
+            (deny network-outbound)
+            (allow network-outbound (remote ip "localhost:*") (remote unix-socket))
+            (deny network-outbound (literal "/private/var/run/mDNSResponder"))
+
+            """
         return """
         (version 1)
         (allow default)
         (deny file-write*)
-        (allow file-write* \(writable.joined(separator: " ")) (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (regex #"^/dev/ttys[0-9]+$") (regex #"^/dev/fd/"))
-        (deny file-write* (subpath \(literal(real(home + "/Library/Caches/Platform")))) (literal \(literal(real(worktree) + "/.git"))))\(alsoWritable)
-        (deny file-read* \(secrets.joined(separator: " ")))
-        (allow file-read* \(readable.joined(separator: " ")))
-        (deny network-outbound)
-        (allow network-outbound (remote ip "localhost:*") (remote unix-socket))
-        (deny network-outbound (literal "/private/var/run/mDNSResponder"))
+        (allow file-write* \(subpaths([worktree, "/private/tmp", "/private/var/folders"] + caches)) (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (literal "/dev/ptmx") (literal "/dev/dtracehelper") (regex #"^/dev/ttys[0-9]+$") (regex #"^/dev/fd/"))
+        (deny file-write* \(subpaths(platform)))
+        (allow file-write* \(subpaths([worktree] + extraWritable)))
+        (deny file-write* (literal \(literal(real(worktree) + "/.git"))))
+        (deny file-read-data file-read-xattr \(subpaths(platform)))
+        (allow file-read-data file-read-xattr \(subpaths([worktree] + extraReadable)))
+        (deny file-read* \(subpaths(credentials)))
+        (deny file-read-data file-read-xattr \(subpaths(credentials)))
+        \(network)(deny network-outbound \(subpaths(agents)) (literal "/private/var/run/docker.sock") (regex #"^/private/tmp/com\\.apple\\.launchd\\.[^/]+/Listeners$"))
+        (deny lsopen appleevent-send)
 
         """
     }
 
-    /// Bash functions `run` defines before the worker's command (and exports to the scripts it starts): SwiftPM, Xcode
-    /// and the Swift compiler sandbox package manifests, plugins, build scripts and macros (`#Preview`), and a sandbox
-    /// can't start inside another, so they would fail inside `run`'s. These turn their own sandboxes off, and code
-    /// signing (which needs the keychain the sandbox hides); `run`'s sandbox still confines everything they do.
+    /// Bash functions `run` defines before the worker's command (and exports to the scripts it starts), and the host's
+    /// checks before theirs (`CheckSandbox`): SwiftPM, Xcode and the Swift compiler sandbox package manifests, plugins,
+    /// build scripts and macros (`#Preview`), and a sandbox can't start inside another, so they would fail inside this
+    /// one. These turn their own sandboxes off, and code signing (which needs the keychain the sandbox hides); the
+    /// sandbox around them still confines everything they do. `platform_swift <program> ...` and
+    /// `platform_xcodebuild <program> ...` do the same for a program given by its path.
     static let toolPrelude = #"""
-        swift() {
+        platform_swift() {
+          local program="$1"; shift
           case "${1:-}" in
-            build|test|run) local sub="$1"; shift; command swift "$sub" --disable-sandbox "$@" ;;
-            package) shift; command swift package --disable-sandbox "$@" ;;
-            *) command swift "$@" ;;
+            build|test|run) local sub="$1"; shift; "$program" "$sub" --disable-sandbox "$@" ;;
+            package) shift; "$program" package --disable-sandbox "$@" ;;
+            *) "$program" "$@" ;;
           esac
         }
-        xcodebuild() {
+        platform_xcodebuild() {
+          local program="$1"; shift
           local extra=() a
           for a in "$@"; do
             case "$a" in build|test|build-for-testing|test-without-building|analyze|archive|install|clean)
@@ -292,9 +351,12 @@ public struct WorkerTools: Sendable {
                      'OTHER_SWIFT_FLAGS=$(inherited) -disable-sandbox') ;;
             esac
           done
-          command xcodebuild -IDEPackageSupportDisableManifestSandbox=YES -IDEPackageSupportDisablePluginExecutionSandbox=YES "$@" "${extra[@]}"
+          # (macOS's bash 3.2 calls an empty array unbound under set -u, hence the + form.)
+          "$program" -IDEPackageSupportDisableManifestSandbox=YES -IDEPackageSupportDisablePluginExecutionSandbox=YES "$@" ${extra[@]+"${extra[@]}"}
         }
-        export -f swift xcodebuild
+        swift() { platform_swift "$(type -P swift || echo swift)" "$@"; }
+        xcodebuild() { platform_xcodebuild "$(type -P xcodebuild || echo xcodebuild)" "$@"; }
+        export -f platform_swift platform_xcodebuild swift xcodebuild
         """#
 
     static func runScript(worktree: String, profile: String, path: String) -> String {
@@ -371,16 +433,19 @@ public struct WorkerTools: Sendable {
         """
     }
 
-    static func lookScript(worktree: String, command: CommandSpec, screens: String, path: String) -> String {
+    /// `profile`: the sandbox profile the screenshot command runs in, or "" when it runs outside the sandbox.
+    static func lookScript(worktree: String, command: CommandSpec, screens: String, profile: String, path: String) -> String {
         let arguments = command.arguments.map { $0.replacingOccurrences(of: "{out}", with: screens) }
         return """
         #!/bin/bash
-        # Written by Platform for one task attempt. Takes screenshots of the app with the repository's screenshot command.
+        # Written by Platform for one task attempt. Takes screenshots of the app with the repository's screenshot command,
+        # in the sandbox the host takes them in.
         cd \(quote(worktree)) || { echo "The task's worktree is gone."; exit 1; }
+        \(confinedPrelude(path: path))
         out=\(quote(screens))
         mkdir -p "$out" && find "$out" -type f -delete
         log="$(mktemp "${TMPDIR:-/tmp}/platform-look.XXXXXX")" || exit 1
-        \(environmentPrefix(path: path)) \(limited) \(max(1, command.timeoutSeconds)) \(([command.executable] + arguments).map(quote).joined(separator: " ")) >"$log" 2>&1
+        confined \(max(1, command.timeoutSeconds)) \(quote(profile)) \(([command.executable] + arguments).map(quote).joined(separator: " ")) >"$log" 2>&1
         code=$?
         tail -n 40 "$log"; rm -f "$log"
         pictures=$(find "$out" -type f \\( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \\) | sort | head -n 12)
@@ -393,14 +458,15 @@ public struct WorkerTools: Sendable {
 }
 
 extension Engine {
-    /// Runs the repository's screenshot command into `folder` with the child environment. The pictures it wrote
-    /// (at most 8), or nil with what went wrong.
+    /// Runs the repository's screenshot command into `folder` with the child environment, in the checks' sandbox
+    /// (which also lets it write `folder`). The pictures it wrote (at most 8), or nil with what went wrong.
     func takeScreenshots(_ command: CommandSpec, worktree: String, into folder: URL, logURL: URL) async -> (pictures: [String], problem: String?) {
         try? FileManager.default.removeItem(at: folder)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var spec = command
         spec.arguments = command.arguments.map { $0.replacingOccurrences(of: "{out}", with: folder.path) }
-        let result = await CommandRunner.run(spec, cwd: worktree, environment: childEnvironment(), logURL: logURL)
+        let result = await CommandRunner.run(spec, cwd: worktree, environment: childEnvironment(), logURL: logURL,
+                                             sandbox: checkSandbox.use(command.effectiveSandbox(setup: false), writing: [folder.path]))
         let pictures = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
             .filter { ["png", "jpg", "jpeg"].contains(($0 as NSString).pathExtension.lowercased()) }
             .sorted().prefix(8).map { folder.appendingPathComponent($0).path }
