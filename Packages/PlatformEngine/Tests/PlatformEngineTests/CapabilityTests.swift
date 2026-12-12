@@ -283,6 +283,26 @@ struct CapabilityTests {
         for (log, dns) in [(local.log, "dns denied"), (internet.log, "dns open")] {
             #expect(log.contains("agent denied") && log.contains("keys denied") && log.contains("other reachable") && log.contains(dns), "\(log)")
         }
+        // A Flutter SDK (here a stand-in, outside every folder a check may write): its launcher's stamps and the tool's
+        // lock are written on every run, even by `flutter test`; nothing else of the SDK is.
+        let sdk = NSHomeDirectory() + "/platform-flutter-test-\(UUID().uuidString.prefix(8))"
+        defer { try? FileManager.default.removeItem(atPath: sdk) }
+        try FileManager.default.createDirectory(atPath: sdk + "/bin/cache/dart-sdk/bin", withIntermediateDirectories: true)
+        try "dart".write(toFile: sdk + "/bin/cache/dart-sdk/bin/dart", atomically: true, encoding: .utf8)
+        let flutter = await check("""
+            cache='\(sdk)/bin/cache'
+            echo v1 > "$cache/engine.stamp.tmp.42" && mv "$cache/engine.stamp.tmp.42" "$cache/engine.stamp" && echo wrote-stamp
+            echo > "$cache/engine.realm" && echo wrote-realm
+            : > "$cache/lockfile" && echo wrote-lock
+            echo x > "$cache/dart-sdk/bin/dart" 2>/dev/null && echo WROTE-DART
+            echo x > "$cache/other.snapshot" 2>/dev/null && echo WROTE-OTHER
+            echo x > '\(sdk)/bin/flutter' 2>/dev/null && echo WROTE-LAUNCHER
+            true
+            """)
+        for wrote in ["wrote-stamp", "wrote-realm", "wrote-lock"] { #expect(flutter.log.contains(wrote), "\(wrote): \(flutter.log)") }
+        for refused in ["WROTE-DART", "WROTE-OTHER", "WROTE-LAUNCHER"] { #expect(!flutter.log.contains(refused), "\(refused): \(flutter.log)") }
+        #expect(try String(contentsOfFile: sdk + "/bin/cache/dart-sdk/bin/dart", encoding: .utf8) == "dart")
+
         // Off: the command runs as you, as every check did before the sandbox.
         let off = await check("dd if='\(keys.path)/fake_key' of=/dev/null", .off)
         #expect(off.passed && off.header.contains("# sandbox: off"), "\(off.log)")
@@ -302,10 +322,10 @@ struct CapabilityTests {
         let worktree = try temporaryFolder("checks-pass")
         defer { try? FileManager.default.removeItem(at: worktree) }
         let sandbox = CheckSandbox()
-        func passes(_ spec: CommandSpec, path: String) async -> (Bool, String) {
+        func passes(_ spec: CommandSpec, path: String, setup: Bool = false) async -> (Bool, String) {
             let log = worktree.appendingPathComponent(".logs/\(spec.id).log")
             let result = await CommandRunner.run(spec, cwd: worktree.path, environment: ShellEnvironment.childEnvironment(path: path),
-                                                 logURL: log, sandbox: sandbox.use(spec.effectiveSandbox(setup: false)))
+                                                 logURL: log, sandbox: sandbox.use(spec.effectiveSandbox(setup: setup)))
             return (result.passed, (try? String(contentsOf: log, encoding: .utf8)) ?? "")
         }
         if FileManager.default.isExecutableFile(atPath: "/usr/bin/swift") {
@@ -334,6 +354,23 @@ struct CapabilityTests {
                                              path: (npm as NSString).deletingLastPathComponent + ":" + ShellEnvironment.systemPATH)
             // Node's TAP reporter says "# pass 1", its spec reporter (newer Node's default) "ℹ pass 1".
             #expect(passed && (log.contains("# pass 1") || log.contains("ℹ pass 1")), "\(log)")
+        }
+        // `flutter test`, when Flutter is installed: its launcher writes stamps in the SDK. Setup resolves the packages
+        // (with the internet, as setup has); the check then finds them in the pub cache, with none.
+        if let flutter = folders.map({ $0 + "/flutter" }).first(where: FileManager.default.isExecutableFile(atPath:)) {
+            let app = worktree.appendingPathComponent("app")
+            try FileManager.default.createDirectory(at: app.appendingPathComponent("test"), withIntermediateDirectories: true)
+            try "name: tiny\nenvironment:\n  sdk: '>=3.0.0 <4.0.0'\ndev_dependencies:\n  flutter_test:\n    sdk: flutter\n"
+                .write(to: app.appendingPathComponent("pubspec.yaml"), atomically: true, encoding: .utf8)
+            try "import 'package:flutter_test/flutter_test.dart';\nvoid main() { test('adds', () => expect(1 + 1, 2)); }\n"
+                .write(to: app.appendingPathComponent("test/tiny_test.dart"), atomically: true, encoding: .utf8)
+            let path = (flutter as NSString).deletingLastPathComponent + ":" + ShellEnvironment.systemPATH
+            let (got, setupLog) = await passes(CommandSpec(id: "flutter-pub-get", executable: "/usr/bin/env", arguments: ["-C", "app", flutter, "pub", "get"],
+                                                           timeoutSeconds: 600), path: path, setup: true)
+            #expect(got, "\(setupLog)")
+            let (passed, log) = await passes(CommandSpec(id: "flutter-test", executable: "/usr/bin/env", arguments: ["-C", "app", flutter, "test"],
+                                                         timeoutSeconds: 600), path: path)
+            #expect(passed && log.contains("All tests passed"), "\(log)")
         }
     }
 
@@ -448,6 +485,41 @@ struct CapabilityTests {
         let profiles = ["probe": AgentProfile(arguments: ["-p"])]
         #expect(AgentAdapters.workerAdapter(for: AgentProvider("probe"), profiles: profiles) is ProfileAdapter)
         #expect(AgentAdapters.adapter(for: AgentProvider("probe")) == nil)
+    }
+
+    /// A task's worktree lives inside Platform's data folder. Kimi Code resolves the folder it runs in, looking at every
+    /// folder above it; when the sandbox hid those folders altogether, every second read came back empty. They show
+    /// now, their contents don't (the ledger beside the worktree stays unreadable), and the worktree reads as before.
+    @Test func agentsSeePlatformsFoldersButNotWhatIsInThem() throws {
+        let base = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Caches/platform-sandbox-test-\(UUID().uuidString.prefix(8))")
+        defer { try? FileManager.default.removeItem(at: base) }
+        let home = base.appendingPathComponent("home")
+        let platform = home.appendingPathComponent("Library/Application Support/Platform")
+        let project = platform.appendingPathComponent("projects/p")
+        let worktree = project.appendingPathComponent("worktrees/t")
+        let runDirectory = project.appendingPathComponent("runs/r")
+        for folder in [worktree, runDirectory, home.appendingPathComponent(".kimi-code")] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        try "{}".write(to: project.appendingPathComponent("ledger.json"), atomically: true, encoding: .utf8)
+        try "print(1)".write(to: worktree.appendingPathComponent("main.py"), atomically: true, encoding: .utf8)
+        let script = """
+        /usr/bin/stat '\(platform.path)' >/dev/null 2>&1 && echo SAW-FOLDER
+        /bin/realpath . >/dev/null 2>&1 && echo RESOLVED
+        dd if=main.py of=/dev/null 2>/dev/null && echo READ-WORKTREE
+        ls '\(project.path)' >/dev/null 2>&1 && echo LISTED-PROJECT
+        dd if='\(project.path)/ledger.json' of=/dev/null 2>/dev/null && echo READ-LEDGER
+        echo answered
+        """
+        for role in [AgentRole.chat, .worker] {
+            let invocation = AgentInvocation(role: role, model: nil, schemaJSON: nil, schemaPath: nil, runDirectory: runDirectory,
+                                             workingDirectory: worktree.path)
+            let launch = KimiAdapter(home: home.path).launch(executable: "/bin/sh", arguments: ["-c", script], invocation: invocation)
+            let output = try run(launch.executable, launch.arguments, environment: ["HOME": home.path, "PATH": "/usr/bin:/bin"],
+                                 cwd: worktree.path).output
+            for seen in ["SAW-FOLDER", "RESOLVED", "READ-WORKTREE", "answered"] { #expect(output.contains(seen), "\(role) \(seen): \(output)") }
+            for hidden in ["LISTED-PROJECT", "READ-LEDGER"] { #expect(!output.contains(hidden), "\(role) \(hidden): \(output)") }
+        }
     }
 
     @Test func profilePresetsForKnownCLIs() {

@@ -73,6 +73,14 @@ struct UsageLimitTests {
           exit 1
         fi
         if printf '%s' "$prompt" | grep -q "You are a code reviewer."; then
+          # Drops the connection for as many reviews as `codex-drops` says, the way Codex did on a long review.
+          drops=$(cat "$base/codex-drops" 2>/dev/null || echo 0)
+          if [ "$drops" -gt 0 ]; then
+            echo $((drops - 1)) > "$base/codex-drops"
+            echo dropped >> "$base/codex-dropped"
+            printf '%s\n' '{"type":"turn.failed","error":{"message":"stream disconnected before completion: idle timeout waiting for websocket"}}'
+            exit 1
+          fi
           printf '%s' "$prompt" | grep -q "the wrong word" && echo again >> "$base/codex-follow-ups"
           if [ -f "$base/codex-asks" ]; then
             # Asks for changes once, and Claude Code hits its limit for the seconds in the file.
@@ -206,6 +214,45 @@ struct UsageLimitTests {
         // Both were asked; a limit two days off isn't waited for.
         #expect(outcome.count("codex-refused") >= 1 && outcome.count("claude-refused") >= 1)
         #expect(!outcome.said.contains("its review waits until"), "\(outcome.chat)")
+    }
+
+    /// A review whose connection dropped is run once more, and the change merges on that review.
+    @Test func aReviewCutShortIsReviewedOnceMore() async throws {
+        let outcome = try await run(limits: [:], prepare: { _, base in
+            try "1".write(to: base.appendingPathComponent("codex-drops"), atomically: true, encoding: .utf8)
+        }) { _ in false }
+        defer { outcome.repo.cleanUp() }
+        let task = outcome.task
+        #expect(task.status == .merged, "\(task.status) \(task.failureReason ?? "") \(outcome.said)")
+        #expect(task.review?.reviewer.provider == .codex && task.review?.verdict == .approve)
+        #expect(outcome.said.contains("It is reviewed once more."), "\(outcome.chat)")
+        #expect(outcome.count("codex-dropped") == 1 && outcome.count("claude-worked") == 1)
+    }
+
+    /// Cut short twice, the change waits for you unreviewed; Review again checks and reviews the same work (the AI that
+    /// wrote it isn't run again, and no try is used), and the plan that merges as it goes merges it on that review.
+    @Test func reviewAgainReviewsAChangeNoAICouldReview() async throws {
+        let outcome = try await run(limits: [:], prepare: { _, base in
+            try "2".write(to: base.appendingPathComponent("codex-drops"), atomically: true, encoding: .utf8)
+        }) { $0.status == .readyToMerge }
+        defer { outcome.repo.cleanUp() }
+        let held = outcome.task
+        #expect(held.status == .readyToMerge && held.review == nil && held.verification?.passed == true, "\(held.status) \(outcome.said)")
+        #expect(outcome.said.contains("merge it from its task page, or review it again there"), "\(outcome.chat)")
+        let candidate = held.candidateCommit
+        try await outcome.engine.retryTask(held.id)
+        let deadline = Date().addingTimeInterval(60)
+        var task = held
+        while Date() < deadline {
+            task = try #require(await outcome.engine.project?.store.ledger.task(held.id))
+            if task.status == .merged || task.status == .failed { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let said = await outcome.engine.chat.map(\.text).joined(separator: "\n")
+        #expect(task.status == .merged, "\(task.status) \(task.failureReason ?? "") \(said)")
+        #expect(task.review?.reviewer.provider == .codex && task.review?.verdict == .approve)
+        #expect(task.candidateCommit == candidate && (task.attempts ?? []).count == held.attempts?.count)
+        #expect(outcome.count("claude-worked") == 1 && outcome.count("codex-dropped") == 2)
     }
 
     /// Quit while the task waits for Claude Code's limit to lift: the next launch starts it once it has, by itself.

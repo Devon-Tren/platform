@@ -43,14 +43,20 @@ enum AgentSandbox {
             deniedWrites.append(workingDirectory + "/.git")
         }
         let readable = [runDirectory] + ownFolders + [workingDirectory].compactMap { $0 }
+        // Platform's data hides its contents, not that its folders exist: a task's worktree lives inside it, and a CLI
+        // that resolves the folder it runs in (Kimi Code does, as Node's `realpath` does) looks at every folder above
+        // it. Hiding the folders themselves left Kimi unable to start there, answering nothing. Credentials stay hidden
+        // entirely. A rule for one kind of read wins over `file-read*`, so the folders an agent may read are allowed both ways.
         return """
         (version 1)
         (allow default)
         (deny file-write*)
         (allow file-write* \(subpaths(writable)) (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (regex #"^/dev/ttys[0-9]+$") (regex #"^/dev/fd/"))
         (deny file-write* \(subpaths(deniedWrites)))
-        (deny file-read* \(subpaths(secrets.map { home + "/" + $0 })))
+        (deny file-read* \(subpaths(credentials.map { home + "/" + $0 })))
+        (deny file-read-data file-read-xattr \(subpaths(platformData.map { home + "/" + $0 })))
         (allow file-read* \(subpaths(readable)))
+        (allow file-read-data file-read-xattr \(subpaths(readable)))
 
         """
     }

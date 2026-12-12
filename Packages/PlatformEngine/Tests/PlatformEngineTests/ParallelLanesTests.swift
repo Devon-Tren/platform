@@ -455,12 +455,14 @@ struct ParallelLanesTests {
         let again = try await wait(engine, seconds: 60, "T2 checked again") { ledger in
             (try? self.task(ledger, "T2")).map { $0.status == .readyToMerge && $0.review?.verdict == .approve } ?? false
         }
-        let rechecked = try task(again, "T2")
+        // The attempt's outcome is written after its review: read it once the engine has settled.
+        try await settled(engine)
+        let rechecked = try task(try #require(await engine.project?.store.ledger), "T2")
+        #expect(rechecked.status == .readyToMerge && rechecked.review?.verdict == .approve, "\(rechecked.status)")
         #expect(rechecked.attempt == t2.attempt, "the agent wasn't run again")
         #expect(rechecked.attempts?.last?.outcome == .passed)
         #expect(rechecked.reviewIssuesNumbered != nil, "the task keeps its issue count across the replay")
         #expect(rechecked.baseCommit == t1Candidate && rechecked.candidateCommit == held.candidateCommit)
-        try await settled(engine)
         try await engine.mergeTask(t2.id)
         #expect(try await setup.repo.git.head(setup.repo.root) == rechecked.candidateCommit)
     }

@@ -478,8 +478,10 @@ Platform is not only a dashboard of agents; between your approvals the engine de
     case you've lifted a limit.
   - *Reviews when an AI runs out.* A reviewer that hits its limit hands the review to the other AI (or, when
     no other has room, a fresh run of the writer's own kind). When every AI is out, the first review waits for
-    the first one back (up to 12 hours). A change no AI could review never merges by itself, even in a plan
-    approved to merge as it goes: it waits for you on its task page.
+    the first one back (up to 12 hours). A review cut short (a time limit, a dropped connection, an answer
+    that wasn't valid) runs once more. A change no AI could review never merges by itself, even in a plan
+    approved to merge as it goes: it waits for you on its task page, where **Review again** runs its checks
+    and review again on the same work (the AI that wrote it isn't run again, and no try is used).
   - *Starting points.* The planner lists, per task, the existing files to read first and the files it
     will change, so workers spend their tokens on the change instead of surveying the repository.
   - *Repairs, reviews that block only on real problems, and reviewers that know what later tasks cover*
@@ -616,8 +618,9 @@ would reach past the worktree); your default model and effort are still passed o
 Setup, the verification commands, the Map'd gate, the screenshot command and the check on the commit a task started
 from all run what an agent wrote, so the host runs each one inside `run`'s sandbox, around the whole command and
 everything it starts: it writes only the task's worktree (never its `.git` link), temporary folders and build caches
-(npm, pnpm, Yarn, Bun, pip and uv, SwiftPM, Cargo, Go, DerivedData), never Platform's own folders (a screenshot
-command also writes its pictures); reads no credentials and nothing in Platform's data folder but the worktree and
+(npm, pnpm, Yarn, Bun, pip and uv, SwiftPM, Cargo, Go, DerivedData, pub and Dart's), never Platform's own folders (a
+screenshot command also writes its pictures) and of a Flutter SDK only the stamp and lock files its launcher writes on
+every run; reads no credentials and nothing in Platform's data folder but the worktree and
 Platform's own helpers; never reaches an SSH agent (macOS's, GPG's, 1Password's, Secretive's) or Docker; and can't
 open apps or send Apple Events. Each command's log says how it ran. `swift` and `xcodebuild` turn their own
 sandboxes and code signing off inside it, headless Chrome starts without its own, and Xcode's iOS tests still run on
@@ -630,6 +633,10 @@ What a command may reach is set per command in Settings → Commands → Sandbox
 | **This Mac** | verification commands, the Map'd gate, the screenshot command | local servers and sockets only: no internet, no DNS. Nothing a check can read leaves the Mac, and a check can't download something new to run |
 | **Internet** | setup commands | everywhere: installs need their registries, and a dependency the change adds must install before its checks can pass |
 | **Off** | Xcode's tests of a macOS app | runs as you, as before the sandbox: Xcode starts a macOS test runner through launchd, which no sandbox follows (and inside one it never connects) |
+
+A check finds the packages setup installed, so a Flutter or Dart app needs its packages fetched by setup (`flutter pub
+get`, `env -C <app> flutter pub get` for an app in a subfolder) unless they are already in the pub cache: a dependency
+a change adds can't be fetched by the check itself.
 
 Allow a check the internet when it can't do without (a build that fetches web fonts, a test against a live
 service), or set a check Off when it needs something the sandbox keeps away (Docker for a test database). Both are

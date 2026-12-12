@@ -275,7 +275,9 @@ public struct WorkerTools: Sendable {
     /// What `run` may do: everything a build or test needs, nothing that leaves this Mac or touches what isn't the task's.
     /// The host's checks run in it too (`CheckSandbox`).
     /// - writes: the worktree (not its `.git` link), temporary folders and developer caches (npm, pip, SwiftPM, Cargo,
-    ///   Go, DerivedData), never Platform's own folders;
+    ///   Go, DerivedData, pub and Dart's), never Platform's own folders. And of a Flutter SDK (wherever it is installed),
+    ///   only the files its launcher writes on every run: the engine stamp, its realm and the tool's lock, which hold no
+    ///   code and which the next run writes again (`flutterFiles`);
     /// - reads: everything but credentials (`AgentSandbox.credentials` and keychains) and what is in Platform's own
     ///   folders, except the task's worktree, which lives there. Platform's folders hide their contents, not that they
     ///   exist: tools that resolve a path (Node's `realpath`) look at every folder above the worktree;
@@ -297,7 +299,7 @@ public struct WorkerTools: Sendable {
         func real(_ path: String) -> String { ProfileAdapter.realPath(path) }
         func subpaths(_ paths: [String]) -> String { paths.map { "(subpath \(literal(real($0))))" }.joined(separator: " ") }
         let caches = ["Library/Caches", ".cache", ".npm", "Library/pnpm", ".bun/install/cache", ".yarn/berry/cache", "Library/Developer/Xcode/DerivedData",
-                      ".swiftpm", ".cargo/registry", ".cargo/git", "go/pkg/mod"].map { home + "/" + $0 }
+                      ".swiftpm", ".cargo/registry", ".cargo/git", "go/pkg/mod", ".pub-cache", ".dart-tool", ".dartServer"].map { home + "/" + $0 }
         let platform = AgentSandbox.platformData.map { home + "/" + $0 } + extraPlatformData
         let credentials = (AgentSandbox.credentials + ["Library/Keychains"]).map { home + "/" + $0 }
         // Agents that sign with the user's keys, and daemons that run whatever they're asked outside any sandbox.
@@ -314,6 +316,7 @@ public struct WorkerTools: Sendable {
         (allow default)
         (deny file-write*)
         (allow file-write* \(subpaths([worktree, "/private/tmp", "/private/var/folders"] + caches)) (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (literal "/dev/ptmx") (literal "/dev/dtracehelper") (regex #"^/dev/ttys[0-9]+$") (regex #"^/dev/fd/"))
+        (allow file-write* (regex #"\(flutterFiles)"))
         (deny file-write* \(subpaths(platform)))
         (allow file-write* \(subpaths([worktree] + extraWritable)))
         (deny file-write* (literal \(literal(real(worktree) + "/.git"))))
@@ -326,6 +329,11 @@ public struct WorkerTools: Sendable {
 
         """
     }
+
+    /// The files a Flutter SDK's launcher (`bin/internal/update_engine_version.sh`) and tool write in its `bin/cache` on
+    /// every run, even `flutter test`: the engine stamp (through a temporary file), its realm and the tool's lock. Only
+    /// these names, in a folder that already exists: no code, no downloads, and the next run writes them again.
+    static let flutterFiles = #"^/.+/bin/cache/(engine\.stamp|engine\.stamp\.tmp\.[0-9]+|engine\.realm|lockfile)$"#
 
     /// Bash functions `run` defines before the worker's command (and exports to the scripts it starts), and the host's
     /// checks before theirs (`CheckSandbox`): SwiftPM, Xcode and the Swift compiler sandbox package manifests, plugins,

@@ -990,7 +990,7 @@ extension Engine {
             // A plan that merges as it goes never merges a change no AI could review (`mergesWhenReady`): it waits for you.
             if let note = outcome.note {
                 postSystemMessage("\(label): \(note) " + (plan.mergeWhenReady == true
-                    ? "It doesn't merge by itself unreviewed: merge it from its task page, or retry it."
+                    ? "It doesn't merge by itself unreviewed: merge it from its task page, or review it again there."
                     : "It is offered for merge unreviewed."))
             }
         }
@@ -1138,6 +1138,11 @@ extension Engine {
             await scheduleNext(userInitiated: true)
             return
         }
+        if task.status == .readyToMerge, task.review == nil, task.verification?.passed == true,
+           project.config.effectiveAutopilot.crossReview {
+            try await reviewAgain(task)
+            return
+        }
         guard task.status == .failed else { throw EngineError("\(task.definition.id) is \(task.status.label.lowercased()); only failed tasks can be retried.") }
         // You retried: whatever made a check fail on the target may be fixed now, so it is checked afresh.
         baselineHold = nil
@@ -1152,6 +1157,31 @@ extension Engine {
                 task.repairFrom = repairFrom
             }
         }
+        await scheduleNext(userInitiated: true)
+    }
+
+    /// A change that passed its checks but that no AI could review (`mergesWhenReady` holds it): its checks and review
+    /// run again on the same commit in its worktree, the agent not run again (`resumeChecks`). The attempt is reopened,
+    /// so what the review says counts like any review of it (one asking for changes is a review round), and no try is used.
+    func reviewAgain(_ task: AgentTask) async throws {
+        // Back to being checked (a crash here resumes the checks like any), then queued for them.
+        try await updateLedger { ledger in try ledger.updateTask(task.id) { $0.status = .verifying } }
+        try await updateLedger { ledger in
+            try ledger.updateTask(task.id) { task in
+                task.status = .queued
+                task.resumeChecks = true
+                task.retryAfter = nil
+                task.verification = nil
+                task.screenshots = nil
+                if var attempts = task.attempts, let last = attempts.indices.last, attempts[last].outcome != .running {
+                    attempts[last].outcome = .running
+                    attempts[last].note = nil
+                    attempts[last].finishedAt = nil
+                    task.attempts = attempts
+                }
+            }
+        }
+        postSystemMessage("\(task.definition.id) is checked and reviewed again on the same work; the AI that wrote it isn't run again.")
         await scheduleNext(userInitiated: true)
     }
 
@@ -1505,7 +1535,7 @@ extension Engine {
         let why = "\(label): \(outcome.note ?? "The re-review after the replay could not run.") It doesn't merge on the review "
             + "of the version before the replay"
         guard let back else {
-            let message = why + ", nor by itself unreviewed: merge it from its task page, or retry it."
+            let message = why + ", nor by itself unreviewed: merge it from its task page, or review it again there."
             postSystemMessage(message)
             attention("\(label) needs you", "No AI could review it again after the replay.")
             return .held(message)

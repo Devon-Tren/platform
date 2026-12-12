@@ -165,6 +165,12 @@ struct TaskDetailView: View {
                 Button("Merge") { model.send(.mergeTask(taskID: task.id)) }
                     .buttonStyle(.primary).disabled(model.status.merging)
             }
+            if task.status == .readyToMerge, task.review == nil, task.verification?.passed == true,
+               model.config?.effectiveAutopilot.crossReview == true, model.ledger?.activePlanID == task.planID {
+                // No AI could review it: its checks and review run again on the same work.
+                Button("Review again") { model.send(.retryTask(taskID: task.id)) }
+                    .buttonStyle(.secondary).disabled(model.status.merging)
+            }
             if task.status == .readyToMerge {
                 // The engine treats cancelling a waiting candidate as "the user rejected it".
                 Button("Reject") { model.send(.cancelTask(taskID: task.id)) }

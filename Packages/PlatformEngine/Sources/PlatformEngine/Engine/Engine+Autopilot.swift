@@ -381,11 +381,15 @@ extension Engine {
         var review: TaskReview?
         var note: String?
         var limited: AgentProvider?
+        /// The reviewer ran but its review was cut short (a time limit, a dropped connection) or unreadable: worth
+        /// running once more before the change goes without one.
+        var cutShort: Bool
 
-        init(review: TaskReview? = nil, note: String? = nil, limited: AgentProvider? = nil) {
+        init(review: TaskReview? = nil, note: String? = nil, limited: AgentProvider? = nil, cutShort: Bool = false) {
             self.review = review
             self.note = note
             self.limited = limited
+            self.cutShort = cutShort
         }
     }
 
@@ -396,11 +400,19 @@ extension Engine {
 
     /// A review whose AI reached its usage limit goes to another AI with room (the writer's own provider when no other
     /// has any). When every AI is at its limit, a first review (`waits`) waits for the first one back rather than let the
-    /// change go unreviewed; a re-review on top of newer work, which holds the merge line, doesn't.
+    /// change go unreviewed; a re-review on top of newer work, which holds the merge line, doesn't. A review cut short
+    /// (`ReviewOutcome.cutShort`: a time limit, a dropped connection, an answer that wasn't valid) runs once more.
     func reviewHandingOver(task: AgentTask, worker: ModelSelection, config: ProjectConfig, label: String, waits: Bool,
                            _ review: () async throws -> ReviewOutcome) async throws -> ReviewOutcome {
         var outcome = try await review()
+        var triedAgain = false
         for _ in 0..<Self.reviewHandovers {
+            if outcome.cutShort, !triedAgain {
+                triedAgain = true
+                postSystemMessage("\(label): \(outcome.note ?? "The review could not finish.") It is reviewed once more.")
+                outcome = try await review()
+                continue
+            }
             guard let limited = outcome.limited else { break }
             let now = Date()
             if let next = reviewer(for: task, worker: worker, config: config), limitEnds(next.provider, now: now) == nil {
@@ -470,8 +482,9 @@ extension Engine {
         try await updateLedger { ledger in try ledger.updateTask(taskID) { $0.recordRunUsage(result) } }
         guard result.outcome == .success else {
             if result.outcome == .cancelled { return ReviewOutcome() }
+            let limited = hitQuotaLimit(result)
             return ReviewOutcome(note: "\(describe(reviewer)) could not finish the review: \(result.error ?? result.outcome.rawValue).",
-                                 limited: hitQuotaLimit(result) ? reviewer.provider : nil)
+                                 limited: limited ? reviewer.provider : nil, cutShort: !limited)
         }
         do {
             var parsed = try ReviewValidator.validate(result.structuredOutputJSON ?? result.finalText ?? "")
@@ -497,7 +510,7 @@ extension Engine {
             }
             return ReviewOutcome(review: review)
         } catch {
-            return ReviewOutcome(note: "\(describe(reviewer))'s review was not valid JSON, so it was ignored.")
+            return ReviewOutcome(note: "\(describe(reviewer))'s review was not valid JSON, so it was ignored.", cutShort: true)
         }
     }
 

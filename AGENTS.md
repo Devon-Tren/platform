@@ -77,8 +77,10 @@ packages are picked up by SwiftPM automatically). Do not hand-edit `Platform.xco
   typecheck, test, lint, gate command exiting 0) and then a cross-review before it can merge (with `mergeOnPass`, a
   review that still has concerns after `Engine.reviewRounds` rounds no longer holds a passing change; it never
   skips verification, and every round is still reviewed). A reviewer stopped by its usage limit hands the review to
-  another AI with room, or the first review waits for the first one back (`Engine.reviewHandingOver`); with cross-review
-  on, a change no AI could review never merges by itself (`mergesWhenReady`), only when the user merges it. A change
+  another AI with room, or the first review waits for the first one back (`Engine.reviewHandingOver`); a review cut
+  short (`ReviewOutcome.cutShort`) runs once more. With cross-review on, a change no AI could review never merges by
+  itself (`mergesWhenReady`), only when the user merges it or reviews it again (`Engine.reviewAgain`: checks and review
+  again on the same commit, the agent not run again). A change
   replayed on newer work never merges on the review of the version before the replay: that review is cleared when the
   replay begins and the task stays verifying until it is reviewed again (a restart checks it again). When the re-review
   can't run (`Engine.holdUnreviewed`), its checks run again by themselves when a reviewer is back from its usage limit
@@ -93,7 +95,8 @@ packages are picked up by SwiftPM automatically). Do not hand-edit `Platform.xco
   worker's `check` and `look` run code an agent wrote, so the host runs each inside `/usr/bin/sandbox-exec`
   (`CheckSandbox`, with `run`'s profile, `WorkerTools.sandboxProfile`), around the whole command: writes only the
   worktree (never its `.git` link), temporary folders and developer caches, never Platform's own folders (a screenshot
-  command also its pictures folder); no reads of credentials (`AgentSandbox.credentials`, keychains) or of what is in
+  command also its pictures folder), and of a Flutter SDK only its launcher's stamps and lock (`WorkerTools.flutterFiles`,
+  rewritten every run, no code); no reads of credentials (`AgentSandbox.credentials`, keychains) or of what is in
   Platform's data folder beyond the worktree and its `tools/` helpers (contents only: Node resolves paths through the
   folders above the worktree); no SSH agent or Docker socket, no Launch Services or Apple Events. Network, per command
   (`CommandSpec.sandbox`, Settings › Commands, part of the approved configuration): setup reaches the internet,
