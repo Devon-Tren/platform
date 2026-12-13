@@ -220,7 +220,7 @@ enum AgentHealthChecker {
         func cli(_ agent: ProjectConfig.CustomAgent) -> AgentCLI { AgentCLI(id: agent.id, displayName: agent.displayName, command: agent.command) }
         let clis = AgentCLIRegistry.merged(settings: settings.agents.map(cli), project: customAgents.map(cli))
         let environment = ShellEnvironment.childEnvironment(path: childPATH)
-        // Agents the user added run from their profiles, always in `AgentSandbox`: they chat, and take tasks.
+        // Agents the user added run from their profiles, always in `AgentSandbox`: they chat, plan, review and take tasks.
         let profiles = AgentAdapters.profiles(customAgents + settings.agents)
 
         return await withTaskGroup(of: (Int, AgentHealth).self) { group in
@@ -230,17 +230,18 @@ enum AgentHealthChecker {
                     let full = AgentAdapters.adapter(for: provider)
                     let adapter = AgentAdapters.chatAdapter(for: provider, profiles: profiles)
                     let writes = AgentAdapters.workerAdapter(for: provider, profiles: profiles) != nil
+                    let leads = AgentAdapters.leadAdapter(for: provider, profiles: profiles) != nil
                     let path = cli.command.hasPrefix("/")
                         ? (ShellEnvironment.isExecutableFile(cli.command) ? cli.command : nil)
                         : executables[cli.command]
                     guard let path else {
                         return (index, AgentHealth(provider: provider, displayName: cli.displayName, hasAdapter: full != nil,
-                                                   canChat: adapter != nil, canWrite: writes, available: false,
+                                                   canChat: adapter != nil, canWrite: writes, leads: leads, available: false,
                                                    problem: cli.command.hasPrefix("/") ? "No program at \(cli.command)." : "Not found in your shell's PATH.",
                                                    command: cli.command, isBuiltIn: cli.isBuiltIn))
                     }
                     var health = AgentHealth(provider: provider, displayName: cli.displayName, executablePath: path,
-                                             hasAdapter: full != nil, canChat: adapter != nil, canWrite: writes, available: false,
+                                             hasAdapter: full != nil, canChat: adapter != nil, canWrite: writes, leads: leads, available: false,
                                              command: cli.command, isBuiltIn: cli.isBuiltIn)
                     let home = environment["HOME"] ?? "/"
                     if let adapter {

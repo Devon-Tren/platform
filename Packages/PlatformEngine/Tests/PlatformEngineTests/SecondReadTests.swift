@@ -114,7 +114,7 @@ struct SecondReadTests {
         let engine = Engine(supportDirectory: repo.support)
         try await engine.openRepository(path: repo.root)
         #expect(await engine.agentHealth(.kimi)?.available == true)
-        #expect(await engine.agentHealth(.kimi)?.canWork == false)
+        #expect(await engine.agentHealth(.kimi)?.hasAdapter == false)
         let claude = ModelSelection(provider: .claude)
         let task = TaskDefinition(id: "T1", title: "Write the result", description: "Write result.txt.", agent: .claude,
                                   acceptanceCriteria: ["result.txt is written"], kind: .implementation)
@@ -186,7 +186,7 @@ struct SecondReadTests {
         #expect(!outcome.file("review-prompt-1.txt").contains("A TEAMMATE'S READ"))
     }
 
-    /// Only an AI that can do nothing but chat may read along, and the reviewer's section says its notes decide nothing.
+    /// Only an AI without a built-in adapter may read along, and the reviewer's section says its notes decide nothing.
     @Test func onlyChatOnlyAIsReadAlong() {
         for provider in Engine.secondReaders { #expect(AgentAdapters.adapter(for: provider) == nil, "\(provider) can work") }
         let read = SecondRead(by: ModelSelection(provider: .kimi), summary: "s", concerns: ["a.py: wrong"])

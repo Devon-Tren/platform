@@ -21,7 +21,7 @@ struct AgentsSettings: View {
                         .buttonStyle(.secondary)
                         .help("Find every agent through your shell again and check each one runs")
                 }
-                Text("Found on this Mac, for every repository. Claude Code and Codex chat, plan, run tasks and review. Kimi Code and agents you add chat and take tasks; they always run in a macOS sandbox that lets them change only a task's own worktree and never read your keys or logins, and Claude Code or Codex reviews their work.")
+                Text("Found on this Mac, for every repository. Every agent here can chat, plan, run tasks and review; route each kind of work to the one you want, or let Platform route it. Claude Code and Codex run in their own sandboxes. Kimi Code and agents you add always run in a macOS sandbox that lets them change only a task's own worktree (nothing when they plan or review) and never read your keys or logins.")
                     .font(.system(size: 11.5)).foregroundStyle(Palette.lavenderGray.opacity(0.8))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -161,8 +161,9 @@ private struct AgentRow: View {
     private var roles: String {
         if agent.hasAdapter { return "Chats, plans, tasks and reviews" }
         if model.agentSettings.entry(agent.id)?.profile != nil {
-            return "Chats and tasks · sandboxed to the task's worktree: \(agent.command ?? agent.id) \(model.agentSettings.entry(agent.id)?.profile?.summary ?? "")"
+            return "Chats, plans, tasks and reviews · sandboxed, writes only a task's worktree: \(agent.command ?? agent.id) \(model.agentSettings.entry(agent.id)?.profile?.summary ?? "")"
         }
+        if agent.canWrite && agent.leads { return "Chats, plans, tasks and reviews · sandboxed: edits only a task's worktree, runs no commands" }
         if agent.canWrite { return "Chats and tasks · sandboxed: edits only the task's worktree, runs no commands" }
         if agent.canChat { return "Chats only · reads and searches, never writes or runs commands" }
         return "Listed and checked; edit it to tell Platform how to talk to it"
@@ -266,11 +267,25 @@ private struct AddAgentCard: View {
         let trimmed = command.trimmingCharacters(in: .whitespaces)
         VStack(alignment: .leading, spacing: 4) {
             Text("Add an agent").sectionLabel()
-            Text("Any coding-agent CLI on this Mac. Platform finds it, checks it runs, and lets it answer and be consulted in chats from inside a macOS sandbox, where it can read but not change anything.")
+            Text("Any coding-agent CLI on this Mac. Platform finds it, checks it runs, and lets it chat, plan, review and take tasks from inside a macOS sandbox that lets it change only a task's own worktree and never read your keys or logins.")
                 .font(.system(size: 11.5)).foregroundStyle(Palette.lavenderGray.opacity(0.8))
                 .fixedSize(horizontal: false, vertical: true)
         }
         VStack(alignment: .leading, spacing: 10) {
+            if let found = model.status.foundAgents, !found.isEmpty {
+                HStack(spacing: 8) {
+                    Text("Found on this Mac").font(.system(size: 11.5)).foregroundStyle(Palette.textFaint)
+                    ForEach(found) { agent in
+                        Button { save(id: agent.id, displayName: agent.displayName, command: agent.command, profile: nil) } label: {
+                            Label(agent.displayName, systemImage: "plus")
+                        }
+                        .buttonStyle(.secondary)
+                        .disabled(model.savingAgents)
+                        .help("Add \(agent.displayName) (\(agent.command)), run in Platform's sandbox")
+                    }
+                }
+                Rectangle().fill(Palette.hairline).frame(height: 1)
+            }
             HStack(alignment: .bottom, spacing: 10) {
                 LabeledField(label: "Name") {
                     TextField("e.g. Gemini CLI", text: $name).inputField().frame(width: 170)
@@ -296,7 +311,7 @@ private struct AddAgentCard: View {
                     HStack(spacing: 6) {
                         Text("Runs as").foregroundStyle(Palette.textFaint)
                         Text("\((trimmed as NSString).lastPathComponent) \(current.summary)").font(Palette.monoSmall).foregroundStyle(Palette.lavenderGray)
-                        Text("in a read-only sandbox").foregroundStyle(Palette.textFaint)
+                        Text("in Platform's sandbox").foregroundStyle(Palette.textFaint)
                         Button("Change…") { profile = current; customising = true }.buttonStyle(.ghost)
                     }
                     .font(.system(size: 11.5))
@@ -328,11 +343,15 @@ private struct AddAgentCard: View {
 
     private func add(id: String?) {
         guard let id else { return }
+        save(id: id, displayName: name.trimmingCharacters(in: .whitespacesAndNewlines),
+             command: command.trimmingCharacters(in: .whitespaces), profile: profile)
+    }
+
+    /// Adds the agent with its own profile, or the preset for its command.
+    private func save(id: String, displayName: String, command trimmedCommand: String, profile chosen: AgentProfile?) {
         var settings = model.agentSettings
-        let displayName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedCommand = command.trimmingCharacters(in: .whitespaces)
         settings.set(ProjectConfig.CustomAgent(id: id, displayName: displayName, command: trimmedCommand,
-                                               profile: profile ?? AgentProfile.preset(forCommand: trimmedCommand)))
+                                               profile: chosen ?? AgentProfile.preset(forCommand: trimmedCommand)))
         added = nil
         submitted = true
         model.saveAgentSettings(settings)

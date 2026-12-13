@@ -18,9 +18,9 @@ extension Engine {
         let thread = try ensureActiveThread()
         let defaultSpeaker = project?.config.orchestrator ?? generalDefaultParticipant()
         var participants = thread.participants.isEmpty ? [defaultSpeaker] : thread.participants
-        // A plan has one author: the chat's first AI that can write plans (Kimi Code only chats).
+        // A plan has one author: the chat's first AI that can write plans.
         if planning {
-            participants = [participants.first { AgentAdapters.adapter(for: $0.provider) != nil } ?? participants[0]]
+            participants = [participants.first { agentHealth($0.provider)?.canLead == true } ?? participants[0]]
         } else if leadOnly {
             participants = Array(participants.prefix(1))
         }
@@ -28,9 +28,9 @@ extension Engine {
         var speakers: [ChatSpeaker] = []
         var unusable: [String] = []
         for selection in participants {
-            // Planning needs an AI that can do every role; answering only needs one that can chat.
-            guard let adapter = planning ? AgentAdapters.adapter(for: selection.provider) : AgentAdapters.chatAdapter(for: selection.provider, profiles: agentProfiles) else {
-                unusable.append("\(selection.provider.displayName) (\(planning ? "can't write plans" : "no adapter"))")
+            // Planning needs an AI that can lead; answering only needs one that can chat.
+            guard let adapter = planning ? AgentAdapters.leadAdapter(for: selection.provider, profiles: agentProfiles) : AgentAdapters.chatAdapter(for: selection.provider, profiles: agentProfiles) else {
+                unusable.append("\(selection.provider.displayName) (\(planning ? "Platform can't run it" : "no adapter"))")
                 continue
             }
             guard let health = agentHealth(selection.provider), health.available, let executable = health.executablePath else {
@@ -49,8 +49,8 @@ extension Engine {
         }
 
         let history = chat
-        // Agents a plan may give tasks to: only those that can run every role.
-        let available = status.agents.filter(\.canWork)
+        // Agents a plan may give tasks to: every one that can take a task now.
+        let available = status.agents.filter(\.takesTasks)
         let context = chatContext(for: thread)
         let names = speakers.map(\.selection.provider.displayName)
         let root: String
@@ -59,7 +59,7 @@ extension Engine {
         let terminal = planning ? nil : await terminalPromptBlock()
         // A small job can become a one-task plan when a plan could start now.
         let canPlan = !general && (ledger.activePlan.map { PlanProgress.isStalled(ledger.tasks(inPlan: $0.id)) } ?? true)
-        let offersJobs = !planning && canPlan && status.agents.contains(where: \.canWork)
+        let offersJobs = !planning && canPlan && status.agents.contains(where: \.takesTasks)
         for speaker in speakers where !general {
             var extras = PromptExtras(repositoryInstructions: repositoryInstructions(root: root, for: speaker.selection.provider))
             if let config = project?.config {

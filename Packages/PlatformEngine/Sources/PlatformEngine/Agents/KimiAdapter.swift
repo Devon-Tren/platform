@@ -16,10 +16,11 @@ import PlatformKit
 ///   and `role: meta` lines (`system.version`, `session.resume_hint`). No token usage is printed.
 ///
 /// Kimi has no sandbox of its own, so Platform brings one: every run is inside `AgentSandbox` (writes only temporary
-/// folders, its run folder and its own folder, not its settings or program; no credentials). It is never a planner or
-/// reviewer (`AgentAdapters.adapter(for:)` doesn't return it). As a worker (`AgentAdapters.workerAdapter(for:)`) its agent
-/// file adds Write and Edit, never Bash, and the sandbox also lets it write the task's worktree, never its `.git` link;
-/// Platform runs the checks. In every other role its agent file is read-only.
+/// folders, its run folder and its own folder, not its settings or program; no credentials). As a worker
+/// (`AgentAdapters.workerAdapter(for:)`) its agent file adds Write and Edit, never Bash, and the sandbox also lets it
+/// write the task's worktree, never its `.git` link; Platform runs the checks. In every other role (chat, plan, review:
+/// `AgentAdapters.leadAdapter(for:)`) its agent file is read-only and the sandbox lets it write nothing of the
+/// repository. `AgentAdapters.adapter(for:)` never returns it: it gets no host scripts.
 public struct KimiAdapter: AgentAdapter {
     let home: String
     public init(home: String = NSHomeDirectory()) { self.home = home }

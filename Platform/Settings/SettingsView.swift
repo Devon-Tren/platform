@@ -59,6 +59,8 @@ struct SettingsView: View {
         .tint(Palette.accent)
         .onChange(of: model.requestedSettingsTab, initial: true) { _, requested in
             if let requested, let wanted = SettingsTab(rawValue: requested) { tab = wanted }
+            // With no repository open there is nothing on the Repository tab: start with the agents.
+            else if !model.hasRepository, tab == .repository, ProcessInfo.processInfo.environment["PLATFORM_SETTINGS_TAB"] == nil { tab = .agents }
             model.requestedSettingsTab = nil
         }
         .onChange(of: model.config, initial: true) { _, new in

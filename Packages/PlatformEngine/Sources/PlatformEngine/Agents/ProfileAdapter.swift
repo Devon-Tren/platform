@@ -8,8 +8,9 @@ import PlatformKit
 /// confines it instead of trusting it: the CLI runs in `AgentSandbox`, which denies every file write except temporary
 /// folders, the run's own folder and the folders the profile names for its settings and sessions, and every read of
 /// credentials. As a worker (`AgentAdapters.workerAdapter(for:)`) it may also write the task's worktree, never its
-/// `.git` link; anything it runs stays in the same sandbox. Like Kimi Code it never plans or reviews:
-/// `AgentAdapters.adapter(for:)` never returns it.
+/// `.git` link; anything it runs stays in the same sandbox. In every other role (chat, plan, review) it writes nothing
+/// of the repository (`AgentAdapters.leadAdapter(for:)`). `AgentAdapters.adapter(for:)` never returns it: it gets no
+/// host scripts, which can't start a sandbox inside this one.
 public struct ProfileAdapter: AgentAdapter {
     public let provider: AgentProvider
     public let profile: AgentProfile

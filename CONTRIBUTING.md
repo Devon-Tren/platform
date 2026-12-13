@@ -60,15 +60,17 @@ pull request.
 
 `AgentProvider` is an open string ID. A new CLI plugs in through an adapter in
 `Packages/PlatformEngine/Sources/PlatformEngine/Agents/`, or, with no code at all, through **Settings → Agents → Add
-an agent**. An agent that can't be confined by its own flags (it approves its own tool calls) runs only inside
-`AgentSandbox`, may take tasks through `AgentAdapters.workerAdapter(for:)`, and must never plan or review:
-`AgentAdapters.adapter(for:)` must never return it. `EngineComponentTests` pins every CLI's flags; update those pins
+an agent** (a CLI in `KnownAgent` is offered there with one click when it's on the Mac, with its preset). An agent
+that can't be confined by its own flags (it approves its own tool calls) runs only inside `AgentSandbox`, which lets
+it write a task's worktree as a worker and nothing of the repository in every other role; it may take tasks
+(`AgentAdapters.workerAdapter(for:)`) and plan and review (`AgentAdapters.leadAdapter(for:)`), but
+`AgentAdapters.adapter(for:)`, which gives Platform's host scripts, must never return it. `EngineComponentTests` pins every CLI's flags; update those pins
 deliberately, never to make a test pass.
 
 ## Pull requests
 
 - Keep each pull request to one change, with a message that says what users will notice.
-- Update `README.md` when behaviour people can see changes, and `AGENTS.md` when a safeguard or convention does.
+- Update `README.md` and `docs/guide.md` when behaviour people can see changes, and `AGENTS.md` when a safeguard or convention does.
 - Follow the design guidance in AGENTS.md: black surfaces, lavender for structure and focus, no gold, colours only
   in `Platform/Theme.swift`.
 - Keep personal details out of code, tests and fixtures: no real names, emails, paths from your own Mac or

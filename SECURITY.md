@@ -18,7 +18,7 @@ Anything that lets an agent, a repository or a network peer do more than Platfor
   `.git` link;
 - an agent reading SSH or GPG keys, cloud, GitHub or Docker logins, another agent's login, or Platform's own data;
 - a reviewer, planner or consulted agent changing files (they are read-only), or Kimi Code or an agent you added
-  planning or reviewing;
+  writing anything of the repository while it plans or reviews;
 - anything committing, merging or pushing without the host doing it, a push without your confirmation, or a
   force-push;
 - a process an agent starts outliving its run, or escaping the `run`/`browse` sandbox;
@@ -29,7 +29,7 @@ Anything that lets an agent, a repository or a network peer do more than Platfor
 - the iPhone remote accepting a phone that wasn't paired, a connection from outside the local network, or a command
   outside `EngineCommand.isRemoteAllowed`.
 
-[AGENTS.md](AGENTS.md) (**Safeguards**) and the README (**Agents**, **What agents can do**) describe each of these
+[AGENTS.md](AGENTS.md) (**Safeguards**) and the [guide](docs/guide.md) (**Agents**, **What agents can do**) describe each of these
 limits in full.
 
 ## Known limits

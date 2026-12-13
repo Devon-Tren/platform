@@ -537,9 +537,10 @@ struct WelcomeView: View {
             VStack(spacing: 28) {
                 VStack(spacing: 6) {
                     Text("Platform").font(.system(size: 26, weight: .semibold)).foregroundStyle(Palette.text)
-                    Text("Plan with AIs, run agents in worktrees, merge what passes.")
+                    Text("Your coding agents as one team: plans you approve, checks that must pass, a second AI's review.")
                         .font(.system(size: 13)).foregroundStyle(Palette.lavenderGray)
                 }
+                TeamReadiness()
                 VStack(spacing: 9) {
                     ShortcutRow(title: "Open Repository", keys: "⌘ O") { model.chooseRepository() }
                     ShortcutRow(title: "General Chat", keys: "⌘ N") {
@@ -574,6 +575,50 @@ struct WelcomeView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Which agents are ready, which are on this Mac but not added yet, and what to do when there are none.
+private struct TeamReadiness: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        let ready = model.status.agents.filter(\.available)
+        let found = model.status.foundAgents ?? []
+        VStack(spacing: 10) {
+            if ready.isEmpty {
+                Text(model.status.agents.isEmpty ? "Looking for coding agents on this Mac…" : "No coding agent is ready on this Mac yet.")
+                    .font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text)
+                Text("Install and sign in to any agent CLI: Claude Code, Codex, Gemini CLI, Kimi Code, Qwen Code, Cursor, OpenCode, Goose or your own. Platform runs it with your own subscription.")
+                    .font(.system(size: 12)).foregroundStyle(Palette.lavenderGray)
+                    .multilineTextAlignment(.center).frame(maxWidth: 460)
+            } else {
+                HStack(spacing: 16) {
+                    ForEach(ready) { agent in
+                        HStack(spacing: 6) {
+                            ProviderAvatar(provider: agent.provider, size: 14)
+                            Text(agent.displayName).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Palette.text)
+                        }
+                    }
+                }
+                Text(ready.count == 1
+                     ? "\(ready[0].displayName) plans, works and reviews its own changes. Add a second agent and they check each other's work."
+                     : "They plan, work and review each other's changes. Open a repository and ask for something.")
+                    .font(.system(size: 12)).foregroundStyle(Palette.lavenderGray)
+                    .multilineTextAlignment(.center).frame(maxWidth: 460)
+            }
+            if !found.isEmpty || ready.isEmpty {
+                Button(found.isEmpty ? "Agents…" : "Add \(ListFormatter.localizedString(byJoining: found.map(\.displayName)))…") {
+                    model.requestedSettingsTab = SettingsTab.agents.rawValue
+                    openSettings()
+                }
+                .buttonStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 14)
+        .background(Palette.card.opacity(0.6), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.edge, lineWidth: 1))
     }
 }
 

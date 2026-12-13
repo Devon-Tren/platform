@@ -59,7 +59,7 @@ struct KimiWorkerTests {
         let engine = Engine(supportDirectory: repo.support)
         try await engine.openRepository(path: repo.root)
         let health = try #require(await engine.agentHealth(.kimi))
-        #expect(health.takesTasks && !health.canWork, "Kimi takes tasks but never plans or reviews")
+        #expect(health.takesTasks && health.canLead && !health.hasAdapter, "Kimi takes tasks, plans and reviews, in Platform's sandbox")
         let kimi = ModelSelection(provider: .kimi)
         let task = TaskDefinition(id: "T1", title: "Write the result", description: "Write result.txt.", agent: .claude,
                                   acceptanceCriteria: ["result.txt is written"], kind: .implementation)

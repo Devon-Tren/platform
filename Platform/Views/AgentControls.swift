@@ -312,7 +312,7 @@ struct DelegationPanel: View {
         .help(selection.map { model.longLabel($0) } ?? "")
     }
 
-    /// AIs that take tasks but never plan or review (Kimi Code, agents you add): what they do in a plan.
+    /// AIs that run inside Platform's sandbox (Kimi Code, agents you add): what they do in a plan.
     @ViewBuilder private func readers(_ autopilot: Autopilot) -> some View {
         let readers = model.status.agents.filter { $0.canChat && !$0.hasAdapter }
         if !readers.isEmpty {
@@ -342,9 +342,10 @@ struct DelegationPanel: View {
     private func readerDetail(_ agent: AgentHealth, _ autopilot: Autopilot) -> String {
         guard agent.available else { return "Not available: \(agent.problem ?? "not found on this Mac")." }
         let tasks = agent.canWrite
-            ? "Takes the tasks you route or pick for it, and one shared with it when both AIs of a route are busy. It runs in a "
-                + "sandbox that edits only the task's worktree, runs no commands and reads none of your keys or logins; Platform "
-                + "runs the checks and Claude Code or Codex reviews the change."
+            ? "Takes the tasks you route or pick for it, and one shared with it when both AIs of a route are busy, and can plan "
+                + "and review. It runs in a sandbox that edits only a task's worktree (nothing at all when it plans or reviews), "
+                + "runs no commands and reads none of your keys or logins; Platform runs the checks and another AI reviews "
+                + "the change when there is one."
             : "Answers in chats, read-only."
         guard agent.provider == .kimi else { return tasks }
         return tasks + (autopilot.secondReads

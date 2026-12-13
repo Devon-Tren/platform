@@ -122,9 +122,11 @@ public struct WorkRouting: Codable, Sendable, Hashable {
 
     /// Platform's starting point, built from what is installed: heavy code generation to Claude Opus,
     /// architecture and system design to Codex's most capable model at high effort, debugging to
-    /// Codex Sol, interface work to Codex Terra, tests and refactors to Sonnet, small work to the fast models.
+    /// Codex Sol, interface work to Codex Terra, tests and refactors to Sonnet, small work to the fast models. Any other
+    /// agent that can take tasks (Kimi Code, Gemini, anything you added) gets the work those two would have had, with its
+    /// own default model, and is the other AI of every route when only one of them is installed.
     public static func recommended(agents: [AgentHealth]) -> WorkRouting {
-        let usable = agents.filter { $0.available && $0.hasAdapter }
+        let usable = agents.filter(\.takesTasks)
         let table: [(WorkKind, [(String, String, String)])] = [
             (.implementation, [("claude", "opus", "high"), ("codex", "gpt-6.2-sol", "high")]),
             (.architecture, [("codex", "gpt-6.2-astra", "xhigh"), ("claude", "fable", "high")]),

@@ -5,7 +5,7 @@
 - [ ] `swift test --package-path Packages/PlatformKit`
 - [ ] `swift test --package-path Packages/PlatformEngine`
 - [ ] The app builds (`xcodebuild -project Platform.xcodeproj -scheme Platform build`)
-- [ ] README / AGENTS.md updated if behaviour or a safeguard changed
+- [ ] README / docs/guide.md / AGENTS.md updated if behaviour or a safeguard changed
 
 ## Safeguards
 

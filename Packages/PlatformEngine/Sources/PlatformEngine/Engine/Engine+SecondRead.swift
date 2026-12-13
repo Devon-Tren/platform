@@ -1,15 +1,15 @@
 import Foundation
 import PlatformKit
 
-/// A second read of each change by an AI that can only chat (`Autopilot.secondRead`).
+/// A second read of each change by Kimi Code (`Autopilot.secondRead`), when another AI reviews it.
 ///
-/// Kimi Code can't be confined to a worktree the way Claude Code and Codex are, so it never plans, works or reviews
-/// (`AgentAdapters.adapter(for:)` never returns it). It can still read: while a change's checks run, it reads the change
-/// through its chat adapter (the read-only agent file: Read, Grep, Glob) and notes what the reviewer should look at.
+/// Kimi Code runs inside Platform's sandbox, not one of its own (`AgentAdapters.adapter(for:)` never returns it). While a
+/// change's checks run, it reads the change through its chat adapter (the read-only agent file: Read, Grep, Glob) and
+/// notes what the reviewer should look at.
 /// The reviewer gets those notes as leads to check against the code; they never decide a review, and the review waits
 /// for them no longer than the read's time limit. A read that fails, times out or can't be parsed is left out.
 extension Engine {
-    /// AIs that may read along: only ones that can do nothing but chat.
+    /// AIs that may read along: only ones without a built-in adapter of their own.
     static let secondReaders: [AgentProvider] = [.kimi]
 
     /// Who reads the change while its checks run: an AI that can only chat, found on this Mac and not at a usage limit.
@@ -35,7 +35,9 @@ extension Engine {
     /// `secondReadGrace`) it is stopped and left out, so nothing waits for it longer.
     func startSecondRead(_ task: AgentTask, worker: ModelSelection, base: String, candidate: String, worktree: String,
                          project: Project) -> Task<SecondRead?, Never>? {
-        guard let reader = secondReader(config: project.config) else { return nil }
+        // Not when the reader is the change's own reviewer: it reads the change in full anyway.
+        guard let reader = secondReader(config: project.config),
+              reviewer(for: task, worker: worker, config: project.config)?.provider != reader.provider else { return nil }
         let deadline = ContinuousClock.now + .seconds(max(1, project.config.plannerTimeoutSeconds))
         return Task {
             await withTaskGroup(of: SecondRead?.self) { group in

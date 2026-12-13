@@ -482,7 +482,7 @@ final class AppModel {
 
     /// Who will run a planned task, mirroring the engine: its route, else the planner's pick.
     func assignment(for definition: TaskDefinition) -> ModelSelection {
-        let usable = { (p: AgentProvider) in self.agent(p)?.available == true && self.agent(p)?.hasAdapter == true }
+        let usable = { (p: AgentProvider) in self.agent(p)?.takesTasks == true }
         if let route = config?.routing?.route(for: definition.kind) {
             if usable(route.worker.provider) { return route.worker }
             if let fallback = route.fallback, usable(fallback.provider) { return fallback }
@@ -566,9 +566,10 @@ final class AppModel {
     /// Agents a chat can use: installed, with an adapter.
     /// AIs that can answer in chats (Kimi Code only reads).
     var chatAgents: [AgentHealth] { status.agents.filter(\.canChat) }
-    /// AIs that can also write plans, run tasks and review: the default AI, routes and fallbacks.
-    var workAgents: [AgentHealth] { status.agents.filter(\.hasAdapter) }
-    /// AIs that can be given tasks: the ones above, and Kimi Code and agents you add (sandboxed to the task's worktree).
+    /// AIs that can write plans and review: the default AI, reviewers. Every agent Platform can run (Kimi Code and agents
+    /// you add are sandboxed read-only in those roles).
+    var workAgents: [AgentHealth] { status.agents.filter(\.leads) }
+    /// AIs that can be given tasks: routes and fallbacks (Kimi Code and agents you add are sandboxed to the task's worktree).
     var taskAgents: [AgentHealth] { status.agents.filter(\.canWrite) }
 
     // MARK: Reducer

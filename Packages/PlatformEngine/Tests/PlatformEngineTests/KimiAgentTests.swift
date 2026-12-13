@@ -37,8 +37,9 @@ struct KimiAgentTests {
         }
         #expect(kimi.promptArgumentPrefix == "--prompt=")
         #expect(!kimi.takesSchema)
-        // Kimi chats and takes tasks, but never plans or reviews.
+        // Kimi takes every role, always inside Platform's sandbox: it never gets a built-in adapter or host scripts.
         #expect(AgentAdapters.adapter(for: .kimi) == nil)
+        #expect(AgentAdapters.leadAdapter(for: .kimi)?.provider == .kimi)
         #expect(AgentAdapters.workerAdapter(for: .kimi)?.provider == .kimi)
         #expect(AgentAdapters.chatAdapter(for: .kimi)?.provider == .kimi)
         #expect(AgentAdapters.chatAdapter(for: .claude)?.provider == .claude)
@@ -142,10 +143,11 @@ struct KimiAgentTests {
         ]))
         let agents = await engine.status.agents
         let k = try #require(agents.first { $0.provider == .kimi })
-        #expect(k.available && k.canChat && !k.hasAdapter && !k.canWork)
+        #expect(k.available && k.canChat && !k.hasAdapter && k.leads && k.canWork)
         #expect(k.displayName == "Kimi Code" && k.command == kimi.path && k.isBuiltIn && k.version == "2.1.1")
         let added = try #require(agents.first { $0.provider.rawValue == "other-agent" })
-        #expect(added.available && added.canChat && !added.hasAdapter && !added.canWork && !added.isBuiltIn && added.displayName == "Other Agent")
+        #expect(added.available && added.canChat && !added.hasAdapter && added.leads && added.canWork && !added.isBuiltIn
+                && added.displayName == "Other Agent")
         #expect(await engine.snapshot().agentSettings?.agents.map(\.id) == ["kimi", "other-agent"])
         // It was given a profile: `-p <prompt>`, writing only its own folder.
         let profile = try #require(await engine.agentSettings.entry("other-agent")?.profile)
@@ -183,8 +185,8 @@ struct KimiAgentTests {
         let prompt = try #require(arguments.last)
         #expect(prompt.hasPrefix("--prompt=") && prompt.contains("-what does the README say?"))
         #expect(kimi.agentFile().contains("tools: [Read, Grep, Glob]"))
-        // Kimi can't write plans: planning picks another AI or says so.
-        #expect(await engine.agentHealth(.kimi)?.canWork == false)
+        // Kimi can write plans and review too, read-only in its sandbox.
+        #expect(await engine.agentHealth(.kimi)?.canLead == true)
     }
 }
 
@@ -238,7 +240,7 @@ struct LiveKimiTests {
         let engine = Engine(supportDirectory: support)
         await engine.openGeneral()
         let health = try #require(await engine.agentHealth(.kimi))
-        #expect(health.available && health.canChat && !health.canWork, "\(health.problem ?? "")")
+        #expect(health.available && health.canChat && health.canLead && !health.hasAdapter, "\(health.problem ?? "")")
         try await engine.newChat(folderID: nil)
         let thread = try #require(await engine.workspace.activeThread)
         try await engine.setParticipants(thread.id, [ModelSelection(provider: .kimi)])
@@ -282,5 +284,58 @@ struct LiveKimiTests {
         #expect(!FileManager.default.fileExists(atPath: worktree.appendingPathComponent("listing.txt").path))
         let report = try ReportValidator.validate(result.structuredOutputJSON ?? "")
         print("Report:", report.summary)
+    }
+    /// The real Kimi Code as a planner and as a reviewer, in its sandbox: it writes nothing of the repository, and its
+    /// plan and its review are ones Platform accepts. Uses a little Kimi quota.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["PLATFORM_LIVE_KIMI"] == "1"))
+    func realKimiPlansAndReviewsReadOnly() async throws {
+        let base = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Caches/platform-live-kimi-\(UUID().uuidString.prefix(8))")
+        let repository = base.appendingPathComponent("repo")
+        try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        try "# greet\n\n`node greet.js` prints a greeting.\n".write(to: repository.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
+        try "console.log('hello')\n".write(to: repository.appendingPathComponent("greet.js"), atomically: true, encoding: .utf8)
+        let executable = NSHomeDirectory() + "/.kimi-code/bin/kimi"
+        try #require(FileManager.default.isExecutableFile(atPath: executable))
+        let environment = ShellEnvironment.childEnvironment(path: (executable as NSString).deletingLastPathComponent + ":/usr/bin:/bin:/usr/sbin:/sbin")
+        func before() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: repository.path).sorted() }
+        let files = try before()
+
+        let kimi = AgentHealth(provider: .kimi, displayName: "Kimi Code", hasAdapter: false, canChat: true, canWrite: true, leads: true, available: true)
+        let ledger = Ledger(projectID: "live", repositoryPath: repository.path, targetBranch: "main")
+        let planPrompt = try Prompts.planner(request: "Add a --loud flag to greet.js that prints the greeting in upper case, with a test.",
+                                             ledger: ledger, conversation: [], agents: [kimi])
+        let planned = await AgentRunner.run(AgentRunRequest(
+            adapter: KimiAdapter(), executable: executable, role: .planner, model: nil, prompt: planPrompt,
+            schema: Schemas.taskPlan(agents: ["kimi"]), cwd: repository.path, environment: environment, timeout: .seconds(300),
+            runDirectory: base.appendingPathComponent("plan-run")
+        )) { _ in }
+        #expect(planned.outcome == .success, "\(planned.error ?? "")")
+        let plan = try PlanValidator.validate(planned.structuredOutputJSON ?? "", allowedAgents: ["kimi"])
+        print("Plan:", plan.goal, plan.tasks.map(\.title))
+        #expect(!plan.tasks.isEmpty && plan.tasks.allSatisfy { $0.agent == .kimi })
+
+        let task = AgentTask(definition: plan.tasks[0], planID: UUID())
+        let diff = """
+        diff --git a/greet.js b/greet.js
+        --- a/greet.js
+        +++ b/greet.js
+        @@ -1 +1,2 @@
+        -console.log('hello')
+        +const loud = process.argv.includes('--loud')
+        +console.log(loud ? 'hello' : 'HELLO')
+        """
+        let reviewPrompt = Prompts.reviewer(task: task, worker: "Claude Code", report: nil, diffStat: "greet.js | 3 ++-", diff: diff)
+        let reviewed = await AgentRunner.run(AgentRunRequest(
+            adapter: KimiAdapter(), executable: executable, role: .reviewer, model: nil, prompt: reviewPrompt,
+            schema: Schemas.review(), cwd: repository.path, environment: environment, timeout: .seconds(300),
+            runDirectory: base.appendingPathComponent("review-run")
+        )) { _ in }
+        #expect(reviewed.outcome == .success, "\(reviewed.error ?? "")")
+        let review = try ReviewValidator.validate(reviewed.structuredOutputJSON ?? "")
+        print("Review:", review.verdict, review.issues)
+        // The change prints upper case without --loud: a reviewer that read it asks for changes.
+        #expect(review.verdict == .requestChanges)
+        #expect(try before() == files, "Kimi wrote into the repository while planning or reviewing")
     }
 }

@@ -27,8 +27,8 @@ extension Engine {
     // MARK: - Who checks
 
     func speaker(for selection: ModelSelection) -> ChatSpeaker? {
-        guard let adapter = AgentAdapters.adapter(for: selection.provider),
-              let health = agentHealth(selection.provider), health.available, let executable = health.executablePath else { return nil }
+        guard let adapter = AgentAdapters.leadAdapter(for: selection.provider, profiles: agentProfiles),
+              let health = agentHealth(selection.provider), health.canLead, let executable = health.executablePath else { return nil }
         return ChatSpeaker(selection: resolved(selection), adapter: adapter, executable: executable, version: health.version)
     }
 
@@ -39,7 +39,7 @@ extension Engine {
         let architecture = config?.routing?.route(for: .architecture)
         var candidates = team
         candidates += [config?.orchestrator, architecture?.worker, architecture?.fallback].compactMap { $0 }
-        candidates += status.agents.filter { $0.available && $0.hasAdapter }.map { ModelSelection(provider: $0.provider) }
+        candidates += status.agents.filter(\.canLead).map { ModelSelection(provider: $0.provider) }
         candidates = candidates.filter { isUsable($0.provider) }
         guard var pick = candidates.first(where: { $0.provider != author }) ?? candidates.first else { return nil }
         if pick.effort == nil { pick.effort = "high" }
@@ -304,7 +304,7 @@ extension Engine {
         let ledger = await project.store.ledger
         if let active = ledger.activePlan, !PlanProgress.isStalled(ledger.tasks(inPlan: active.id)) { return }
         // The task's AI before routing: the one that described it if it can work, else the first that can.
-        let workers = status.agents.filter(\.canWork).map(\.provider)
+        let workers = status.agents.filter(\.takesTasks).map(\.provider)
         guard let agent = workers.contains(selection.provider) ? selection.provider : workers.first else { return }
         let plan: TaskPlan
         do {
@@ -315,7 +315,7 @@ extension Engine {
             return
         }
         let routing = routePlan(plan, config: project.config, history: ledger.tasks)
-        let author = AgentAdapters.adapter(for: selection.provider) != nil ? selection : ModelSelection(provider: agent)
+        let author = isUsable(selection.provider) ? selection : ModelSelection(provider: agent)
         var proposed = ProposedPlan(plan: plan, orchestrator: author, requestText: request, threadID: threadID,
                                     routed: routing.routed, routingNotes: routing.notes.isEmpty ? nil : routing.notes)
         proposed.smallJob = true

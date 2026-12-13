@@ -3,7 +3,8 @@ import Foundation
 /// How Platform runs an agent CLI it has no adapter for. Enough to put a prompt in and read a plain-text answer out:
 /// the arguments that come before the prompt, whether the prompt goes last in the arguments or on stdin, and the
 /// folders the CLI keeps its own settings and sessions in. Platform runs it inside a macOS sandbox that lets it read
-/// but not write anywhere else, so it only ever answers and is consulted in chats.
+/// but not write anywhere else (and, only while it works on a task, that task's worktree), so it can take every role:
+/// chat, plan, review and tasks.
 public struct AgentProfile: Codable, Sendable, Hashable {
     public enum PromptInput: String, Codable, Sendable, CaseIterable {
         /// The prompt is the last argument.
@@ -67,6 +68,36 @@ public struct AgentProfile: Codable, Sendable, Hashable {
     public var summary: String {
         let prompt = promptInput == .argument ? "<prompt>" : "< prompt on stdin"
         return (arguments + [prompt]).joined(separator: " ")
+    }
+}
+
+/// Agent CLIs Platform knows how to run without being told (each has a `AgentProfile.preset`). One found on this Mac
+/// that isn't added yet is offered with one click (`EngineStatus.foundAgents`); nothing runs it until the user adds it.
+public struct KnownAgent: Codable, Sendable, Hashable, Identifiable {
+    public var id: String
+    public var displayName: String
+    public var command: String
+
+    public init(id: String, displayName: String, command: String) {
+        self.id = id
+        self.displayName = displayName
+        self.command = command
+    }
+
+    public static let all: [KnownAgent] = [
+        KnownAgent(id: "gemini", displayName: "Gemini CLI", command: "gemini"),
+        KnownAgent(id: "qwen", displayName: "Qwen Code", command: "qwen"),
+        KnownAgent(id: "cursor", displayName: "Cursor Agent", command: "cursor-agent"),
+        KnownAgent(id: "opencode", displayName: "OpenCode", command: "opencode"),
+        KnownAgent(id: "goose", displayName: "Goose", command: "goose"),
+    ]
+
+    /// Those of `all` whose command was found (`paths`: command → program) and that no listed agent already runs.
+    public static func found(paths: [String: String], listed: [AgentHealth]) -> [KnownAgent] {
+        all.filter { known in
+            paths[known.command] != nil
+                && !listed.contains { $0.id == known.id || $0.command == known.command || $0.executablePath == paths[known.command] }
+        }
     }
 }
 

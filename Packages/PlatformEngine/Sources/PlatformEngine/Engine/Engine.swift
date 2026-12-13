@@ -101,6 +101,8 @@ public actor Engine {
     var agentSettings: AgentSettings
     /// Where the user's own agent commands were found, when a repository's saved tools don't list them.
     var agentExecutables: [String: String] = [:]
+    /// Commands already looked for through the login shell since `agentExecutables` was last cleared (found or not).
+    var lookedFor: Set<String> = []
     private var powerToken: (any NSObjectProtocol)?
     /// Lets the Mac sleep again once nothing has run for `powerLinger`; nil while something runs.
     private var powerRelease: Task<Void, Never>?
@@ -142,6 +144,7 @@ public actor Engine {
         status.agents = await AgentHealthChecker.check(settings: agentSettings, customAgents: [], executables: await executablesForAgents(generalExecutables),
                                                        childPATH: generalPATH ?? ShellEnvironment.systemPATH)
         status.quotas = currentQuotas()
+        status.foundAgents = foundAgents()
         try? FileManager.default.createDirectory(at: chatPaths.root, withIntermediateDirectories: true)
         loadWorkspace(paths: chatPaths, defaultParticipant: generalDefaultParticipant())
         await refreshRepositoryStatus(emitting: false)
@@ -474,9 +477,11 @@ public actor Engine {
         status.agents = await AgentHealthChecker.check(settings: agentSettings, customAgents: config.customAgents,
                                                        executables: await executablesForAgents(config.executables), childPATH: config.childPATH)
         status.quotas = currentQuotas()
+        status.foundAgents = foundAgents()
         if isNew {
             // Start with an orchestrator that can actually run.
-            if agentHealth(config.orchestrator.provider)?.canWork != true, let usable = status.agents.first(where: \.canWork) {
+            if agentHealth(config.orchestrator.provider)?.canLead != true,
+               let usable = status.agents.first(where: \.canWork) ?? status.agents.first(where: \.canLead) {
                 project?.config.orchestrator = ModelSelection(provider: usable.provider)
             }
             if let project { try AtomicJSON.write(project.config, to: paths.config) }
@@ -600,6 +605,8 @@ public actor Engine {
             generalPATH = resolution.path.isEmpty ? ShellEnvironment.systemPATH : resolution.path
             generalExecutables = resolution.executables
             agentExecutables = [:]
+        lookedFor = []
+            lookedFor = []
             await recheckAgents()
             emit(.statusUpdated(status))
             return
@@ -612,9 +619,11 @@ public actor Engine {
         try await ensureConfigChangeAllowed(config)
         try await applyConfig(config)
         agentExecutables = [:]
+        lookedFor = []
         status.agents = await AgentHealthChecker.check(settings: agentSettings, customAgents: config.customAgents,
                                                        executables: await executablesForAgents(config.executables), childPATH: config.childPATH)
         status.quotas = currentQuotas()
+        status.foundAgents = foundAgents()
         emit(.statusUpdated(status))
     }
 

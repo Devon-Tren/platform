@@ -25,7 +25,7 @@ extension Engine {
         if let recent = workspace.threads.first(where: { !$0.participants.isEmpty })?.participants.first, isUsable(recent.provider) {
             return recent
         }
-        let usable = status.agents.first { $0.available && $0.hasAdapter }
+        let usable = status.agents.first(where: \.canWork) ?? status.agents.first(where: \.canLead)
         return ModelSelection(provider: usable?.provider ?? .claude)
     }
 

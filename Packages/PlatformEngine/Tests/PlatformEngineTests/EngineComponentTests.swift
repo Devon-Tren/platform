@@ -672,7 +672,7 @@ struct AdapterTests {
         #expect(KimiAdapter.workerDeniedTools.contains("Bash") && !KimiAdapter.workerTools.contains("Bash"))
         #expect(KimiAdapter.agentFile.contains("tools: [Read, Grep, Glob]"))
         #expect(KimiAdapter.workerAgentFile.contains("tools: [Read, Grep, Glob, Write, Edit]"))
-        #expect(AgentAdapters.adapter(for: .kimi) == nil, "Kimi must never plan or review")
+        #expect(AgentAdapters.adapter(for: .kimi) == nil, "Kimi must never get a built-in adapter or host scripts")
         #expect(VersionParser.parse("2.1.335 (Claude Code)") == [2, 1, 335])
         #expect(VersionParser.isAtLeast([2, 1, 335], [2, 1, 259]))
         #expect(!VersionParser.isAtLeast([2, 1, 225], [2, 1, 259]))

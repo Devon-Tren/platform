@@ -165,6 +165,8 @@ public struct EngineStatus: Codable, Sendable, Hashable {
     public var runSuggestions: [String]?
     /// Commands an AI asked to run from the chat, waiting for the user's yes.
     public var commandRequests: [CommandRequest]?
+    /// Agent CLIs Platform knows how to run that are on this Mac but not added yet, offered with one click.
+    public var foundAgents: [KnownAgent]?
 
     public init(repositoryPath: String? = nil, currentBranch: String? = nil, currentHead: String? = nil,
                 repositoryProblems: [String] = [], agents: [AgentHealth] = [], activity: String? = nil,

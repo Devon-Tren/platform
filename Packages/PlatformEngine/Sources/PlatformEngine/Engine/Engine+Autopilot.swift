@@ -7,13 +7,15 @@ import PlatformKit
 extension Engine {
     // MARK: - Selections
 
-    /// Can plan, review and do anything else: Claude Code and Codex.
+    /// Can plan, review and be consulted now: every CLI Platform can run (Kimi Code and agents you added run in
+    /// `AgentSandbox`, which in those roles lets them write nothing of the repository).
     func isUsable(_ provider: AgentProvider) -> Bool {
-        AgentAdapters.adapter(for: provider) != nil && agentHealth(provider)?.available == true && !isQuotaBlocked(provider)
+        AgentAdapters.leadAdapter(for: provider, profiles: agentProfiles) != nil && agentHealth(provider)?.canLead == true
+            && !isQuotaBlocked(provider)
     }
 
-    /// Can be given a task now: the AIs that can do everything, and Kimi Code and agents you added, which run sandboxed
-    /// to the task's worktree (`AgentSandbox`) and never plan or review.
+    /// Can be given a task now: every CLI Platform can run (Kimi Code and agents you added run sandboxed to the task's
+    /// worktree, `AgentSandbox`).
     func takesTasks(_ provider: AgentProvider) -> Bool {
         AgentAdapters.workerAdapter(for: provider, profiles: agentProfiles) != nil && agentHealth(provider)?.takesTasks == true
             && !isQuotaBlocked(provider)
@@ -84,7 +86,7 @@ extension Engine {
         if task.attempts?.last?.stoppedByUsageLimit == true {
             let route = config.routing?.route(for: task.definition.kind)
             let others = [route?.fallback, route?.worker].compactMap { $0 }
-                + status.agents.filter { $0.available && $0.hasAdapter }.map { ModelSelection(provider: $0.provider, model: config.workerModels[$0.provider.rawValue], effort: current.effort ?? "high") }
+                + status.agents.filter(\.takesTasks).map { ModelSelection(provider: $0.provider, model: config.workerModels[$0.provider.rawValue], effort: current.effort ?? "high") }
             if let other = others.first(where: { $0.provider != current.provider && takesTasks($0.provider) && limitEnds($0.provider) == nil }) {
                 return resolved(other)
             }
@@ -104,7 +106,7 @@ extension Engine {
         }
         let route = config.routing?.route(for: task.definition.kind)
         var candidates = [route?.fallback, route?.worker].compactMap { $0 }
-        candidates += status.agents.filter { $0.available && $0.hasAdapter }
+        candidates += status.agents.filter(\.takesTasks)
             .map { ModelSelection(provider: $0.provider, model: config.workerModels[$0.provider.rawValue], effort: "high") }
         if let other = candidates.first(where: { $0.provider != current.provider && takesTasks($0.provider) }) {
             return resolved(other)
@@ -121,7 +123,7 @@ extension Engine {
     func reviewer(for task: AgentTask, worker: ModelSelection, config: ProjectConfig) -> ModelSelection? {
         let route = config.routing?.route(for: task.definition.kind)
         var candidates = [route?.fallback, route?.worker, config.orchestrator].compactMap { $0 }
-        candidates += status.agents.filter { $0.available && $0.hasAdapter }.map { ModelSelection(provider: $0.provider) }
+        candidates += status.agents.filter(\.canLead).map { ModelSelection(provider: $0.provider) }
         candidates = candidates.filter { isUsable($0.provider) }
         guard var pick = candidates.first(where: { $0.provider != worker.provider }) ?? candidates.first else { return nil }
         if pick.effort == nil { pick.effort = "high" }
@@ -440,7 +442,7 @@ extension Engine {
         defer { reviewing.remove(reviewedID) }
         await updatePowerAndActivity()
         guard let reviewer = reviewer(for: task, worker: worker, config: project.config),
-              let adapter = AgentAdapters.adapter(for: reviewer.provider),
+              let adapter = AgentAdapters.leadAdapter(for: reviewer.provider, profiles: agentProfiles),
               let health = agentHealth(reviewer.provider), let executable = health.executablePath else {
             return ReviewOutcome(note: "No AI was available to review the change.")
         }
@@ -557,7 +559,7 @@ extension Engine {
     /// starts on its own; nothing waits for the user).
     func teamNotes(for task: AgentTask, by teammate: ModelSelection, worker: ModelSelection, worktree: String,
                    project: Project) async -> TeamNotes? {
-        guard let adapter = AgentAdapters.adapter(for: teammate.provider), let health = agentHealth(teammate.provider),
+        guard let adapter = AgentAdapters.leadAdapter(for: teammate.provider, profiles: agentProfiles), let health = agentHealth(teammate.provider),
               health.available, let executable = health.executablePath else { return nil }
         let extras = PromptExtras(repositoryInstructions: repositoryInstructions(root: worktree, for: teammate.provider))
         let prompt = Prompts.teamNotes(task: task, worker: describe(worker), worktree: worktree, extras: extras)
@@ -616,7 +618,7 @@ extension Engine {
     /// `holdsTheWork`: the worktree holds the failed attempt's work (a repair), not only the commit the retry starts from.
     func diagnoseFailure(_ task: AgentTask, attempt failed: TaskAttempt, by reader: ModelSelection, retriedBy worker: ModelSelection,
                          failure: String, worktree: String, holdsTheWork: Bool, project: Project) async -> RetryDiagnosis? {
-        guard let adapter = AgentAdapters.adapter(for: reader.provider), let health = agentHealth(reader.provider),
+        guard let adapter = AgentAdapters.leadAdapter(for: reader.provider, profiles: agentProfiles), let health = agentHealth(reader.provider),
               health.available, let executable = health.executablePath else { return nil }
         // What the failed attempt changed, when its commit is still there.
         var change: TaskDiff?

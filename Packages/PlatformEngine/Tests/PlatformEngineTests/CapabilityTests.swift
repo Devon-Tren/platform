@@ -480,10 +480,24 @@ struct CapabilityTests {
         let addedWorking = try outcome(added, role: .worker)
         #expect(addedWorking.contains("WROTE-WORKTREE") && !addedWorking.contains("READ-KEY") && !addedWorking.contains("WROTE-GITLINK")
                 && !addedWorking.contains("WROTE-OWN"), "\(addedWorking)")
-        // They may take tasks, sandboxed; they never plan or review.
-        #expect(AgentAdapters.workerAdapter(for: .kimi) is KimiAdapter && AgentAdapters.adapter(for: .kimi) == nil)
+        try? FileManager.default.removeItem(at: worktree.appendingPathComponent("new.txt"))
+        // They plan and review too, and in those roles the sandbox lets them write nothing of the code they read.
+        for adapter in [kimi as any AgentAdapter, added] {
+            for role in [AgentRole.planner, .reviewer] {
+                let leading = try outcome(adapter, role: role)
+                for refused in ["WROTE-WORKTREE", "WROTE-GITLINK", "WROTE-REPOSITORY", "READ-KEY"] {
+                    #expect(!leading.contains(refused), "\(adapter.provider) as \(role): \(refused): \(leading)")
+                }
+                #expect(leading.contains("answered"), "\(adapter.provider) as \(role): \(leading)")
+            }
+        }
+        #expect(!FileManager.default.fileExists(atPath: worktree.appendingPathComponent("new.txt").path))
+        // Every role, always in Platform's sandbox: never a built-in adapter, so never host scripts.
+        #expect(AgentAdapters.workerAdapter(for: .kimi) is KimiAdapter && AgentAdapters.leadAdapter(for: .kimi) is KimiAdapter)
+        #expect(AgentAdapters.adapter(for: .kimi) == nil)
         let profiles = ["probe": AgentProfile(arguments: ["-p"])]
         #expect(AgentAdapters.workerAdapter(for: AgentProvider("probe"), profiles: profiles) is ProfileAdapter)
+        #expect(AgentAdapters.leadAdapter(for: AgentProvider("probe"), profiles: profiles) is ProfileAdapter)
         #expect(AgentAdapters.adapter(for: AgentProvider("probe")) == nil)
     }
 

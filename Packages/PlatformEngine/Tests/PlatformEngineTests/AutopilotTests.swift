@@ -36,6 +36,26 @@ struct AutopilotTests {
         #expect(WorkRouting(enabled: false, routes: solo.routes).route(for: .tests) == nil)
     }
 
+    /// Any agent that can take tasks is routed: with no Claude Code or Codex, an added agent does every kind of work with
+    /// its own default model; beside one of them, it is the other AI of every route.
+    @Test func recommendedRoutingUsesWhateverAgentsAreInstalled() {
+        let gemini = AgentHealth(provider: AgentProvider("gemini"), displayName: "Gemini", executablePath: "/bin/gemini",
+                                 hasAdapter: false, canChat: true, canWrite: true, leads: true, available: true)
+        let alone = WorkRouting.recommended(agents: [gemini])
+        #expect(alone.routes.count == WorkKind.allCases.count)
+        #expect(alone.routes.allSatisfy { $0.worker == ModelSelection(provider: AgentProvider("gemini")) && $0.fallback == nil })
+
+        let pair = WorkRouting.recommended(agents: [claude, gemini])
+        #expect(pair.route(for: .implementation)?.worker == ModelSelection(provider: .claude, model: "opus", effort: "high"))
+        #expect(pair.routes.allSatisfy { $0.fallback?.provider == AgentProvider("gemini") })
+
+        // One that only chats is never given work.
+        var chatsOnly = gemini
+        chatsOnly.canWrite = false
+        #expect(WorkRouting.recommended(agents: [chatsOnly]).routes.isEmpty)
+        #expect(gemini.canWork && gemini.canLead && !chatsOnly.takesTasks)
+    }
+
     @Test func effortIsClampedAndRaisedWithinWhatTheModelAccepts() {
         #expect(Effort.clamp("ultra", to: ["low", "medium", "high", "xhigh"]) == "xhigh")
         #expect(Effort.clamp("max", to: ["low", "medium", "high"]) == "high")

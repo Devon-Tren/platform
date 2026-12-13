@@ -138,7 +138,9 @@ extension AgentAdapter {
 }
 
 public enum AgentAdapters {
-    /// CLIs that can take every role: planner, worker, reviewer and chat. Only these ever plan or review.
+    /// The CLIs Platform has built-in adapters for that run in their own sandbox and get Platform's host scripts
+    /// (`check`, `run`, `look`, `browse`): Claude Code and Codex. Never Kimi Code or an agent the user added, which run
+    /// inside `AgentSandbox` instead (a sandbox can't start inside another, so they get no host scripts).
     public static func adapter(for provider: AgentProvider) -> (any AgentAdapter)? {
         switch provider {
         case .claude: ClaudeAdapter()
@@ -147,8 +149,9 @@ public enum AgentAdapters {
         }
     }
 
-    /// CLIs that can answer and be consulted in chats: the full adapters, Kimi Code, and agents the user added with a
-    /// profile. The last two always run in `AgentSandbox`, read-only outside tasks.
+    /// Every CLI Platform can run: the built-in adapters, Kimi Code, and agents the user added with a profile. The last
+    /// two always run in `AgentSandbox`, which lets them write nothing of the repository except, as a worker, the task's
+    /// worktree (never its `.git` link).
     /// `profiles`: the user's added agents by ID (`Engine.agentProfiles`); a built-in's ID is never taken from them.
     public static func chatAdapter(for provider: AgentProvider, profiles: [String: AgentProfile] = [:]) -> (any AgentAdapter)? {
         if let full = adapter(for: provider) { return full }
@@ -160,9 +163,16 @@ public enum AgentAdapters {
         }
     }
 
-    /// CLIs that can be given tasks: the full adapters, and Kimi Code and agents the user added, which always run in
-    /// `AgentSandbox` and as workers may write only the task's worktree. They never plan or review.
+    /// CLIs that can be given tasks: every CLI Platform can run. Kimi Code and added agents write only the task's
+    /// worktree, inside `AgentSandbox`.
     public static func workerAdapter(for provider: AgentProvider, profiles: [String: AgentProfile] = [:]) -> (any AgentAdapter)? {
+        chatAdapter(for: provider, profiles: profiles)
+    }
+
+    /// CLIs that can plan, review and be consulted (the read-only roles): every CLI Platform can run. Kimi Code and added
+    /// agents run inside `AgentSandbox`, which in these roles lets them write nothing of the repository: they read the
+    /// code and answer, and the host turns the answer into a plan or a review.
+    public static func leadAdapter(for provider: AgentProvider, profiles: [String: AgentProfile] = [:]) -> (any AgentAdapter)? {
         chatAdapter(for: provider, profiles: profiles)
     }
 

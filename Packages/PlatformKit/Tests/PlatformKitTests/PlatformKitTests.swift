@@ -227,3 +227,32 @@ struct CommandSandboxTests {
         #expect(try JSONDecoder().decode(CommandSpec.self, from: encoder.encode(picked)).sandbox == .off)
     }
 }
+
+struct KnownAgentTests {
+    /// A known agent CLI on this Mac is offered until something already runs it: the same ID, command or program.
+    @Test func knownAgentsOnThisMacAreOfferedUntilAdded() {
+        let paths = ["gemini": "/opt/bin/gemini", "goose": "/opt/bin/goose", "qwen": "/opt/bin/qwen"]
+        let goose = AgentHealth(provider: AgentProvider("goose"), displayName: "Goose", hasAdapter: false, available: true, command: "goose")
+        let renamed = AgentHealth(provider: AgentProvider("my-qwen"), displayName: "Mine", executablePath: "/opt/bin/qwen",
+                                  hasAdapter: false, available: true, command: "/opt/bin/qwen")
+        #expect(KnownAgent.found(paths: paths, listed: [goose, renamed]).map(\.id) == ["gemini"])
+        #expect(KnownAgent.found(paths: [:], listed: []).isEmpty)
+        // Each has a preset: a non-interactive form and its own settings folder.
+        for agent in KnownAgent.all {
+            let preset = AgentProfile.preset(forCommand: agent.command)
+            #expect(!preset.arguments.isEmpty && !preset.writableFolders.isEmpty, "\(agent.id)")
+        }
+    }
+
+    /// Older saved agents (no `leads`) read as before; sandboxed agents can lead and work.
+    @Test func agentHealthReadsLeadsAndDefaultsToTheAdapter() throws {
+        let kimi = AgentHealth(provider: .kimi, displayName: "Kimi Code", hasAdapter: false, canChat: true, canWrite: true, leads: true,
+                               available: true)
+        #expect(kimi.canWork && kimi.canLead && kimi.takesTasks && !kimi.hasAdapter)
+        let json = #"{"provider":"codex","displayName":"Codex","hasAdapter":true,"available":true}"#
+        let old = try JSONDecoder().decode(AgentHealth.self, from: Data(json.utf8))
+        #expect(old.leads && old.canWork)
+        let decoded = try JSONDecoder().decode(AgentHealth.self, from: JSONEncoder().encode(kimi))
+        #expect(decoded.leads && !decoded.hasAdapter)
+    }
+}

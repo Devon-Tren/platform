@@ -1,6 +1,7 @@
 # AGENTS.md
 
-Guide for coding agents working in this repository. `README.md` has the full product description.
+Guide for coding agents working in this repository. `README.md` is the overview; `docs/guide.md` has the full product
+description and `docs/development.md` the build, test and release details.
 
 ## What this is
 
@@ -168,15 +169,20 @@ Agent CLI invocations (`Packages/PlatformEngine/Sources/PlatformEngine/Agents/`,
   folder; reads no credentials and none of Platform's data beyond its own folder, its run folder and the folder it works
   in) with the `--agent-file` that `KimiAdapter` writes: Read/Grep/Glob in every role, everything else denied; as a
   worker also Write/Edit, never Bash, and the sandbox also lets it write the task's worktree, never its `.git` link.
-  It may take tasks (`AgentAdapters.workerAdapter(for:)`; Platform runs the checks, and the review goes to an AI that
-  can review) but never plans or reviews: `AgentAdapters.adapter(for:)` must never return it. Its second read of a
-  change (`Engine.secondRead`) goes through `chatAdapter(for:)` with the read-only agent file, and
-  `Engine.secondReaders` lists only AIs with no full adapter.
+  It may take tasks (`AgentAdapters.workerAdapter(for:)`; Platform runs the checks) and plan, review and be consulted
+  (`AgentAdapters.leadAdapter(for:)`), only ever in that sandbox, which in every role but worker lets it write nothing
+  of the repository or worktree, with the read-only agent file. `AgentAdapters.adapter(for:)` (built-in adapters with
+  their own sandbox and Platform's host scripts) must never return it. Its second read of a change
+  (`Engine.secondRead`) goes through `chatAdapter(for:)` with the read-only agent file, `Engine.secondReaders` lists
+  only AIs with no full adapter, and it never reads along on a change it reviews.
 - Agents the user adds (`ProfileAdapter`): always launched in `AgentSandbox` like Kimi: writes only temporary folders,
   the run's folder and the profile's own settings folders (never the home folder, `~/Library` or a root-level folder),
   as a worker also the task's worktree (never its `.git` link); never the worker-tools folder; no credentials. They may
-  take tasks (`workerAdapter(for:)`) with no host scripts (a sandbox can't start inside theirs); Platform runs the
-  checks and another AI reviews. `AgentAdapters.adapter(for:)` must never return one.
+  take tasks (`workerAdapter(for:)`) with no host scripts (a sandbox can't start inside theirs; Platform runs the
+  checks), and plan, review and be consulted (`leadAdapter(for:)`) in the same sandbox, which then lets them write
+  nothing of the repository or worktree. Another AI reviews their work when one is installed.
+  `AgentAdapters.adapter(for:)` must never return one, and Platform never adds one by itself: a known CLI found on
+  this Mac (`KnownAgent`) is only offered until the user adds it.
 - Inside `run` and the checks' sandbox, `swift` and `xcodebuild` are bash functions (`WorkerTools.toolPrelude`; a
   check that is `swift` or `xcodebuild` itself goes through them too, `CheckSandbox.dispatch`) that turn off their own
   sandboxes (package manifests, plugins, build scripts, macros) and code signing, because a sandbox can't start inside
@@ -250,4 +256,4 @@ Agent CLI invocations (`Packages/PlatformEngine/Sources/PlatformEngine/Agents/`,
   (`PromptError`) is Platform's problem: the task stops before an attempt starts, and an attempt that recorded one
   (`TaskAttempt.promptNotBuilt`) never uses a try, is never diagnosed and says nothing about the AI.
 - CLI fixtures live in `Packages/PlatformEngine/Tests/PlatformEngineTests/Fixtures/`.
-- Keep `README.md` current when behaviour visible to users changes.
+- Keep `README.md` and `docs/guide.md` current when behaviour visible to users changes.

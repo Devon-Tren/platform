@@ -41,6 +41,7 @@ extension Engine {
         try AtomicJSON.write(clean, to: supportDirectory.appendingPathComponent(Self.agentSettingsFile))
         agentSettings = clean
         agentExecutables = [:]
+        lookedFor = []
         await recheckAgents()
         emit(.snapshot(await snapshot()))
     }
@@ -57,17 +58,24 @@ extension Engine {
         status.agents = await AgentHealthChecker.check(settings: agentSettings, customAgents: project?.config.customAgents ?? [],
                                                        executables: executables, childPATH: childPATH)
         status.quotas = currentQuotas()
+        status.foundAgents = foundAgents()
     }
 
     /// `base` plus where the user's own agent commands are, found through the login shell the first time one is
     /// missing (a command added in Settings isn't in a repository's saved list of tools).
     func executablesForAgents(_ base: [String: String]) async -> [String: String] {
         var known = base.merging(agentExecutables) { current, _ in current }
-        let missing = Set(agentSettings.agents.map { $0.command.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && !$0.hasPrefix("/") && known[$0] == nil })
+        let commands = agentSettings.agents.map { $0.command.trimmingCharacters(in: .whitespaces) } + KnownAgent.all.map(\.command)
+        let missing = Set(commands.filter { !$0.isEmpty && !$0.hasPrefix("/") && known[$0] == nil && !lookedFor.contains($0) })
+        lookedFor.formUnion(missing)
         if !missing.isEmpty, let resolution = try? await ShellEnvironment.resolve(tools: missing.sorted()) {
             for (name, path) in resolution.executables { agentExecutables[name] = path; known[name] = path }
         }
         return known
+    }
+
+    /// Agent CLIs Platform knows that are on this Mac but not listed yet (`KnownAgent.found`).
+    func foundAgents() -> [KnownAgent] {
+        KnownAgent.found(paths: agentExecutables, listed: status.agents)
     }
 }

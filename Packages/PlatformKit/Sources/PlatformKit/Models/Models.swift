@@ -54,14 +54,18 @@ public struct AgentHealth: Codable, Sendable, Hashable, Identifiable {
     public var displayName: String
     public var executablePath: String?
     public var version: String?
-    /// Platform ships an adapter that can run this CLI in every role: planning, tasks, review and chat.
+    /// One of the CLIs Platform has a built-in adapter for that runs in its own sandbox and gets Platform's host scripts
+    /// (`check`, `run`, `look`): Claude Code and Codex. Others run inside Platform's sandbox instead (see `leads`).
     public var hasAdapter: Bool
-    /// It can answer and be consulted in chats (read-only), even without a full adapter (Kimi Code).
+    /// It can answer and be consulted in chats (read-only).
     public var canChat: Bool
-    /// It can be given tasks: a full adapter, or one Platform runs in a sandbox that writes only the task's worktree
-    /// (Kimi Code, agents you add). Planning and reviewing still need `hasAdapter`.
+    /// It can be given tasks: a built-in adapter, or one Platform runs in a sandbox that writes only the task's worktree
+    /// (Kimi Code, agents you add).
     public var canWrite: Bool
-    /// Installed, new enough, and can run at least in chats. Tasks also need `canWrite`; plans and reviews `hasAdapter`.
+    /// It can plan and review: a built-in adapter, or one Platform runs in a sandbox that writes nothing of the
+    /// repository in those roles (Kimi Code, agents you add), so it reads the code and answers, never changes it.
+    public var leads: Bool
+    /// Installed, new enough, and can run at least in chats. Tasks also need `canWrite`; plans and reviews `leads`.
     public var available: Bool
     public var problem: String?
     /// Models this CLI offers, best first. Empty when Platform cannot list them.
@@ -79,7 +83,7 @@ public struct AgentHealth: Codable, Sendable, Hashable, Identifiable {
     public var id: String { provider.rawValue }
 
     public init(provider: AgentProvider, displayName: String, executablePath: String? = nil, version: String? = nil,
-                hasAdapter: Bool, canChat: Bool? = nil, canWrite: Bool? = nil, available: Bool, problem: String? = nil, models: [ModelOption] = [],
+                hasAdapter: Bool, canChat: Bool? = nil, canWrite: Bool? = nil, leads: Bool? = nil, available: Bool, problem: String? = nil, models: [ModelOption] = [],
                 defaultModel: String? = nil, efforts: [String] = [], defaultEffort: String? = nil, command: String? = nil, isBuiltIn: Bool = false) {
         self.provider = provider
         self.displayName = displayName
@@ -88,6 +92,7 @@ public struct AgentHealth: Codable, Sendable, Hashable, Identifiable {
         self.hasAdapter = hasAdapter
         self.canChat = canChat ?? hasAdapter
         self.canWrite = canWrite ?? hasAdapter
+        self.leads = leads ?? hasAdapter
         self.available = available
         self.problem = problem
         self.models = models
@@ -98,8 +103,10 @@ public struct AgentHealth: Codable, Sendable, Hashable, Identifiable {
         self.isBuiltIn = isBuiltIn
     }
 
-    /// Can run tasks, plans and reviews right now.
-    public var canWork: Bool { available && hasAdapter }
+    /// Can plan, review and run tasks right now.
+    public var canWork: Bool { available && leads && canWrite }
+    /// Can plan, review and be consulted right now.
+    public var canLead: Bool { available && leads }
     /// Can be given a task right now (perhaps only that: see `canWrite`).
     public var takesTasks: Bool { available && canWrite }
 
@@ -110,7 +117,7 @@ public struct AgentHealth: Codable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case provider, displayName, executablePath, version, hasAdapter, canChat, canWrite, available, problem, models, defaultModel, efforts,
+        case provider, displayName, executablePath, version, hasAdapter, canChat, canWrite, leads, available, problem, models, defaultModel, efforts,
              defaultEffort, command, isBuiltIn
     }
 
@@ -123,6 +130,7 @@ public struct AgentHealth: Codable, Sendable, Hashable, Identifiable {
         hasAdapter = try c.decode(Bool.self, forKey: .hasAdapter)
         canChat = try c.decodeIfPresent(Bool.self, forKey: .canChat) ?? hasAdapter
         canWrite = try c.decodeIfPresent(Bool.self, forKey: .canWrite) ?? hasAdapter
+        leads = try c.decodeIfPresent(Bool.self, forKey: .leads) ?? hasAdapter
         available = try c.decode(Bool.self, forKey: .available)
         problem = try c.decodeIfPresent(String.self, forKey: .problem)
         models = try c.decodeIfPresent([ModelOption].self, forKey: .models) ?? []
