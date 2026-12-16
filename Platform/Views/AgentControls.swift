@@ -15,7 +15,9 @@ struct ChipLabel: View {
     var body: some View {
         HStack(spacing: 5) {
             if let symbol { Image(systemName: symbol).font(.system(size: 10.5, weight: .medium)).foregroundStyle(Palette.lavenderGray) }
-            Text(text).font(.system(size: 12, weight: .medium)).foregroundStyle(hovered ? Palette.text : tint).lineLimit(1)
+            if !text.isEmpty {
+                Text(text).font(.system(size: 12, weight: .medium)).foregroundStyle(hovered ? Palette.text : tint).lineLimit(1)
+            }
             if let detail { Text(detail).font(.system(size: 11.5)).foregroundStyle(Palette.textFaint).lineLimit(1) }
             if showsChevron { Image(systemName: "chevron.down").font(.system(size: 7.5, weight: .bold)).foregroundStyle(Palette.textFaint) }
         }
@@ -100,6 +102,8 @@ struct SelectionMenuItems: View {
 struct EffortMenu: View {
     @Environment(AppModel.self) private var model
     let selection: ModelSelection
+    /// In the chat panel: the level alone.
+    var compact = false
     let onChange: (String?) -> Void
 
     var body: some View {
@@ -120,7 +124,7 @@ struct EffortMenu: View {
                     }
                 }
             } label: {
-                ChipLabel(symbol: "gauge.with.dots.needle.50percent",
+                ChipLabel(symbol: compact ? nil : "gauge.with.dots.needle.50percent",
                           text: Effort.short(selection.effort ?? health?.defaultEffort ?? "default"))
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -134,12 +138,14 @@ struct EffortMenu: View {
 /// Opens the delegation panel: which AI does which kind of work, and what the engine does on its own.
 struct DelegationButton: View {
     @Environment(AppModel.self) private var model
+    /// In the chat panel beside the tabs: just the icon and the count.
+    var compact = false
 
     var body: some View {
         @Bindable var model = model
         let routing = model.config?.routing
         Button { model.showDelegation.toggle() } label: {
-            ChipLabel(symbol: "arrow.triangle.branch", text: "Delegation",
+            ChipLabel(symbol: "arrow.triangle.branch", text: compact ? "" : "Delegation",
                       detail: routing?.enabled == true ? "\(aisInUse(routing)) AIs" : "off")
         }
         .buttonStyle(.plain)

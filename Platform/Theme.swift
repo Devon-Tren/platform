@@ -54,6 +54,10 @@ enum Palette {
     static let pass = Color(hex: 0x6CC79A)
     static let fail = Color(hex: 0xEE6E7E)
     static let warn = Color(hex: 0xE59ACB)
+    /// Information: reports, charts, links, and a file changed in the working tree (VS Code colours these blue-ish).
+    static let sky = Color(hex: 0x89B4FA)
+    /// The status bar's place block at its left end, like VS Code's remote indicator: the one solid fill in the chrome.
+    static let statusBlock = Color(hex: 0x6E58D6)
 
     static let mono = Font.system(size: 12, design: .monospaced)
     static let monoSmall = Font.system(size: 11, design: .monospaced)

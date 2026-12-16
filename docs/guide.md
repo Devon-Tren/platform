@@ -488,6 +488,38 @@ Pick a repository, or paste `owner/name` or a github.com link, choose the folder
 there and opens it as Platform's repository. Nothing prompts (no terminal, `BatchMode` SSH) and
 nothing is pushed.
 
+## The workspace
+
+The window is laid out like a code editor:
+
+- **Activity bar** (left edge): Explorer (⇧⌘E), Chats (⌘1), Tasks (⌘2), Source Control (⌘3), Terminal (⌘4) and
+  Artifacts (⌘5). ⌘B hides the side bar.
+- **Explorer.** Every file git knows of, plus untracked ones it doesn't ignore (up to 25,000), with git colours:
+  modified in blue with **M**, new in green with **U** (untracked) or **A** (added), conflicts marked **C**. A folder
+  with changes inside gets a dot. Filter by name; right-click to ask about a file, copy its path or reveal it.
+- **Tabs.** A single click opens a preview tab (its title in italics) that the next click replaces; a double click, or
+  any change you start from it, keeps it. Files, tasks, projects, artifacts, the terminal, the report card and the plan
+  timeline all open as tabs. ⌥⌘B shows or hides the chat beside them; drag the line between them to resize it.
+  With no tabs open the chat fills the window.
+- **Files.** Read-only, coloured, with line numbers; long lines wrap under their own indentation. Click a line number
+  (shift-click for a range) and use **Ask** or **Change…** to bring those lines into the chat. Platform doesn't edit
+  files in the editor: the AIs change them in their own worktrees, and you merge what passes.
+- **Status bar.** The repository, branch, ahead and behind, how many files changed, the active plan's progress, the
+  picked lines and language of the open file, and which agents are ready.
+
+### Small jobs in the chat
+
+A request that one task can do (a small fix, a flag, a test) comes back as a **small job**: a one-task plan with
+**Approve and run**. Bigger work that can start with one small, visible step is proposed as that step, and the AI says
+what it would do next, so you can look at the result and steer instead of waiting for everything at once. Work that
+can't start small is suggested as a plan.
+
+Once approved, the job's card stays in the conversation where you approved it and follows the work: who is making the
+change or answering a review, the checks as they pass, the other AI's verdict, the screenshots and the first lines of
+the diff, then **Merge** (fast-forward, local, nothing pushed) or **Retry**. **View changes** opens the full diff in a
+tab, and **Follow up** starts the next step from the merged work. It's the same plan, worktree, checks and review as
+any other: nothing merges without passing them.
+
 ## Rich replies
 
 Replies render like the Claude and ChatGPT apps rather than as plain text, and every AI is told how
@@ -502,6 +534,10 @@ Platform displays them so it answers with visuals where they help:
   a fixed colour-blind-checked palette, a legend, hover values and a Table view.
 - **SVG** from ```` ```svg ```` blocks (scripts refused) and **images** (`![alt](url)`: https, data
   URIs, or files in the repository).
+- **Pages** from ```` ```html ```` blocks: a card in the reply, and the page itself opens in a tab beside the chat
+  (sandboxed, no network), as Claude and ChatGPT show artifacts. The AI says what it shows and asks what you would
+  change; **Change…** on the tab puts that question in the chat it came from. Diagrams, charts and SVGs have **Open
+  beside chat** too, and everything an AI made stays under Artifacts (⌘5).
 
 ## Why it isn't on the Mac App Store
 

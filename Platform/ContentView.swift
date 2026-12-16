@@ -2,7 +2,9 @@ import AppKit
 import SwiftUI
 import PlatformKit
 
-/// VS Code's frame around a chat-first app: title bar, activity bar, side bar, main area, status bar.
+/// VS Code's frame around a chat-first app: title bar, activity bar, side bar, editor tabs, the chat, status bar.
+/// While no tab is open the chat fills the window; once one is (a file, a task's changes, something an AI made), the
+/// chat moves to a panel beside the tabs, the way Claude and ChatGPT show an artifact next to the conversation.
 struct ContentView: View {
     @Environment(AppModel.self) private var model
     #if DEBUG
@@ -53,23 +55,22 @@ struct ContentView: View {
     @ViewBuilder private var main: some View {
         if !model.showsShell {
             WelcomeView()
+        } else if model.tabs.isEmpty {
+            ChatView()
         } else {
-            switch model.selection {
-            case .chat:
-                ChatView()
-            case .project(let id):
-                if let folder = model.workspace.folder(id) { ProjectView(folder: folder).id(id) } else { ChatView() }
-            case .task(let id):
-                if let task = model.ledger?.task(id) { TaskDetailView(task: task).id(id) } else { ChatView() }
-            case .terminal(let id):
-                if model.hasRepository { TerminalView(sessionID: id).id(id) } else { ChatView() }
-            case .artifact(let id):
-                ArtifactView(artifactID: id)
-            case .report:
-                ReportCardView()
-            case .timeline:
-                PlanTimelineView()
+            HStack(spacing: 0) {
+                EditorArea()
+                    .frame(minWidth: 360, maxWidth: .infinity)
+                if model.chatPanelVisible {
+                    PanelResizer()
+                    ChatView()
+                        .environment(\.inChatPanel, true)
+                        .frame(width: model.chatPanelWidth)
+                        .background(Palette.base)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
             }
+            .animation(.easeOut(duration: 0.16), value: model.chatPanelVisible)
         }
     }
 }
@@ -91,6 +92,15 @@ struct TitleBar: View {
                 .buttonStyle(IconButtonStyle(size: 24))
                 .help("Toggle side bar (⌘B)")
                 Spacer()
+                if model.showsShell, !model.tabs.isEmpty {
+                    Button { withAnimation { model.chatPanelVisible.toggle() } } label: {
+                        Image(systemName: "sidebar.right").font(.system(size: 12.5))
+                            .foregroundStyle(model.chatPanelVisible ? Palette.accent : Palette.lavenderGray)
+                    }
+                    .buttonStyle(IconButtonStyle(size: 24))
+                    .help(model.chatPanelVisible ? "Hide the chat (⌥⌘B)" : "Show the chat beside the tabs (⌥⌘B)")
+                    .padding(.trailing, 8)
+                }
             }
             RepositorySwitcher()
         }
@@ -239,6 +249,7 @@ struct ActivityBar: View {
 
     private func badge(_ a: SideActivity) -> Int? {
         switch a {
+        case .explorer: nil
         case .chats: model.proposedPlan == nil ? nil : 1
         case .tasks: model.readyToMergeCount + model.failedCount
         case .git: model.gitOverview.map { $0.changes.count }
@@ -258,7 +269,7 @@ struct ActivityButtonStyle: ButtonStyle {
         @State private var hovered = false
         var body: some View {
             configuration.label
-                .foregroundStyle(selected ? Palette.accent : (hovered ? Palette.lavenderGray : Palette.textFaint))
+                .foregroundStyle(selected ? Palette.accentBright : (hovered ? Palette.text : Palette.lavenderGray.opacity(0.72)))
                 .overlay(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 1, style: .continuous).fill(selected ? Palette.accent : .clear)
                         .frame(width: 2).padding(.vertical, 9)
@@ -284,6 +295,7 @@ struct SideBar: View {
                 ChatsSidebar()
             } else {
                 switch model.activity {
+                case .explorer: ExplorerSidebar()
                 case .chats: ChatsSidebar()
                 case .tasks: TasksSidebar()
                 case .git: SourceControlSidebar()
@@ -387,6 +399,22 @@ struct StatusBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
+            if model.showsShell {
+                // VS Code's remote indicator: where you are, in the one solid block of the chrome.
+                Button { model.show(model.hasRepository ? .explorer : .chats, toggle: false) } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 9.5, weight: .bold))
+                        Text(model.repositoryName ?? "General").font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                    }
+                    .foregroundStyle(Color.white.opacity(0.95))
+                    .padding(.horizontal, 9).frame(height: 24)
+                    .background(Palette.statusBlock)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(model.status.repositoryPath ?? "General chats: no repository")
+                .padding(.leading, -6).padding(.trailing, 4)
+            }
             if model.hasRepository {
                 item { model.show(.git, toggle: false) } label: {
                     Image(systemName: "arrow.triangle.branch")
@@ -396,6 +424,30 @@ struct StatusBar: View {
                     }
                 }
                 .help("Source Control")
+                if let changes = model.gitOverview?.changes.count, changes > 0 {
+                    item { model.show(.git, toggle: false) } label: {
+                        Circle().fill(Palette.sky).frame(width: 6, height: 6)
+                        Text("\(changes) changed").monospacedDigit()
+                    }
+                    .help("\(changes) uncommitted change\(changes == 1 ? "" : "s") in your working tree")
+                }
+                if let plan = model.ledger?.activePlan {
+                    let tasks = model.activePlanTasks
+                    let merged = tasks.filter { $0.status == .merged }.count
+                    let working = tasks.filter { $0.status == .running || $0.status == .verifying }
+                    item { model.selection = .timeline } label: {
+                        if working.isEmpty {
+                            Image(systemName: "list.bullet.rectangle").foregroundStyle(Palette.accent)
+                        } else {
+                            Spinner(size: 9)
+                        }
+                        Text("\(merged)/\(tasks.count) merged").monospacedDigit()
+                        if let first = working.first {
+                            Text("· \(first.definition.id) \(first.status == .verifying ? "checking" : "working")").foregroundStyle(Palette.textFaint)
+                        }
+                    }
+                    .help("Plan: \(plan.plan.goal)")
+                }
                 if let action = model.status.gitAction {
                     HStack(spacing: 5) { Spinner(size: 9); Text(action.progressLabel) }.padding(.horizontal, 8)
                 }
@@ -416,6 +468,19 @@ struct StatusBar: View {
                 .padding(.horizontal, 8)
             }
             Spacer(minLength: 8)
+            if case .file(let path)? = model.activeTab {
+                let kind = FileKind(path: path)
+                if let picked = model.fileSelection[path] {
+                    Text(picked.count == 1 ? "Ln \(picked.lowerBound)" : "Ln \(picked.lowerBound)–\(picked.upperBound)")
+                        .monospacedDigit().padding(.horizontal, 7)
+                }
+                HStack(spacing: 5) {
+                    FileIcon(path: path, size: 10.5)
+                    Text(kind.language)
+                }
+                .padding(.horizontal, 7)
+                Rectangle().fill(Palette.hairline).frame(width: 1, height: 12).padding(.horizontal, 4)
+            }
             ForEach(model.status.agents.filter(\.canChat)) { agent in
                 let quota = model.status.quotas?.first { $0.provider == agent.provider }
                 HStack(spacing: 4) {

@@ -6,6 +6,7 @@ import PlatformKit
 /// One chat, ChatGPT/Claude style: a centered column of messages and a composer that picks the AIs.
 struct ChatView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.inChatPanel) private var inPanel
     static let column: CGFloat = 780
 
     var body: some View {
@@ -33,11 +34,50 @@ struct ChatView: View {
         return p.threadID == nil || p.threadID == model.workspace.activeThreadID ? p : nil
     }
 
+    /// A message, or the work a plan approved in this chat is doing, placed where it was approved.
+    enum Item: Identifiable {
+        case message(ChatMessage)
+        case work(ApprovedPlan, completion: ChatMessage?)
+        var id: UUID {
+            switch self {
+            case .message(let m): m.id
+            case .work(let plan, _): plan.id
+            }
+        }
+    }
+
+    /// The chat's messages with each plan approved here as a work card at the moment it was approved. The summary
+    /// Platform posts when a plan finishes (a message with the plan's id) goes inside its card.
+    private var items: [Item] {
+        guard let threadID = model.workspace.activeThreadID else { return model.chat.map { .message($0) } }
+        let plans = (model.ledger?.plans ?? []).filter { $0.threadID == threadID && $0.approvedAt != nil }
+            .sorted { ($0.approvedAt ?? .distantPast) < ($1.approvedAt ?? .distantPast) }
+        guard !plans.isEmpty else { return model.chat.map { .message($0) } }
+        let byID = Dictionary(model.chat.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let planIDs = Set(plans.map(\.id))
+        var out: [Item] = []
+        var pending = plans[...]
+        for message in model.chat where !planIDs.contains(message.id) {
+            while let plan = pending.first, (plan.approvedAt ?? .distantPast) < message.timestamp {
+                out.append(.work(plan, completion: byID[plan.id]))
+                pending = pending.dropFirst()
+            }
+            out.append(.message(message))
+        }
+        for plan in pending { out.append(.work(plan, completion: byID[plan.id])) }
+        return out
+    }
+
     private var transcript: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 26) {
-                    ForEach(model.chat) { MessageView(message: $0) }
+                LazyVStack(alignment: .leading, spacing: inPanel ? 20 : 26) {
+                    ForEach(items) { item in
+                        switch item {
+                        case .message(let message): MessageView(message: message)
+                        case .work(let plan, let completion): WorkCard(plan: plan, completion: completion)
+                        }
+                    }
                     if replyingHere {
                         let deltas = model.chatDelta.keys.sorted { $0.uuidString < $1.uuidString }
                         if deltas.isEmpty {
@@ -53,12 +93,13 @@ struct ChatView: View {
                     ForEach(commandRequestsHere) { CommandRequestCard(request: $0) }
                     Color.clear.frame(height: 1).id("bottom")
                 }
-                .padding(.horizontal, 28).padding(.top, 28).padding(.bottom, 20)
-                .frame(maxWidth: Self.column + 56).frame(maxWidth: .infinity)
+                .padding(.horizontal, inPanel ? 16 : 28).padding(.top, inPanel ? 18 : 28).padding(.bottom, 20)
+                .frame(maxWidth: inPanel ? .infinity : Self.column + 56).frame(maxWidth: .infinity)
                 .environment(\.markdownBaseDirectory, model.status.repositoryPath)
             }
             .scrollIndicators(.never)
             .onChange(of: model.chat.count) { scroll(proxy) }
+            .onChange(of: model.ledger?.plans.count) { scroll(proxy) }
             .onChange(of: model.chatDelta) { scroll(proxy, animated: false) }
             .onChange(of: model.proposedPlan?.id) { scroll(proxy) }
             .onChange(of: commandRequestsHere.count) { scroll(proxy) }
@@ -77,6 +118,7 @@ struct ChatView: View {
 
 struct ChatHeader: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.inChatPanel) private var inPanel
     @State private var editing = false
     @State private var title = ""
     @FocusState private var focused: Bool
@@ -85,8 +127,11 @@ struct ChatHeader: View {
         let thread = model.activeThread
         let folder = model.workspace.folder(thread?.folderID)
         HStack(spacing: 8) {
+            if inPanel {
+                Image(systemName: "bubble.left.and.text.bubble.right").font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.accent)
+            }
             // Where this chat lives: the repository (or general chats), then its project.
-            HStack(spacing: 6) {
+            if !inPanel { HStack(spacing: 6) {
                 Image(systemName: model.hasRepository ? "arrow.triangle.branch" : "bubble.left.and.bubble.right")
                     .font(.system(size: 10, weight: .medium)).foregroundStyle(Palette.accent)
                 Text(model.repositoryName ?? "General").font(.system(size: 12)).foregroundStyle(Palette.lavenderGray)
@@ -101,7 +146,7 @@ struct ChatHeader: View {
                 }
                 crumbDivider
             }
-            .fixedSize()
+            .fixedSize() }
             if editing, let thread {
                 TextField("Title", text: $title).textFieldStyle(.plain).font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Palette.text).focused($focused).frame(maxWidth: 360)
@@ -119,7 +164,17 @@ struct ChatHeader: View {
             }
             Spacer(minLength: 12)
             if let thread {
-                details(thread, folder: folder)
+                if inPanel {
+                    HStack(spacing: -4) {
+                        ForEach(Array(model.participants(of: thread).enumerated()), id: \.offset) { _, ai in
+                            ProviderAvatar(provider: ai.provider, size: 16).help("\(ai.provider.displayName) · \(model.modelLabel(ai))")
+                        }
+                    }
+                } else {
+                    details(thread, folder: folder)
+                }
+                Button { model.newChat(in: thread.folderID) } label: { Image(systemName: "square.and.pencil").font(.system(size: 12)) }
+                    .buttonStyle(IconButtonStyle(size: 24)).help("New chat (⌘N)")
                 Menu { menu(thread) } label: {
                     Image(systemName: "ellipsis").font(.system(size: 13)).foregroundStyle(Palette.lavenderGray)
                         .frame(width: 26, height: 24).contentShape(Rectangle())
@@ -127,9 +182,13 @@ struct ChatHeader: View {
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .help("Chat actions")
             }
+            if inPanel {
+                Button { model.chatPanelVisible = false } label: { Image(systemName: "xmark").font(.system(size: 10.5, weight: .semibold)) }
+                    .buttonStyle(IconButtonStyle(size: 24)).help("Hide the chat (⌥⌘B)")
+            }
         }
-        .padding(.horizontal, 16)
-        .frame(height: 42)
+        .padding(.horizontal, inPanel ? 12 : 16)
+        .frame(height: inPanel ? 34 : 42)
         .background(Palette.base)
         .overlay(alignment: .bottom) { Rectangle().fill(Palette.hairline).frame(height: 1) }
     }
@@ -383,10 +442,47 @@ struct TeamInput: View {
 
 struct ChatEmptyState: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.inChatPanel) private var inPanel
 
     var body: some View {
         let thread = model.activeThread
         let folder = model.workspace.folder(thread?.folderID)
+        if inPanel {
+            compact(thread: thread, folder: folder)
+        } else {
+            full(thread: thread, folder: folder)
+        }
+    }
+
+    /// Beside the tabs: what to ask, and the ways to point at code.
+    private func compact(thread: ChatThread?, folder: ChatFolder?) -> some View {
+        VStack(spacing: 14) {
+            Spacer()
+            Image(systemName: "bubble.left.and.text.bubble.right").font(.system(size: 26, weight: .light)).foregroundStyle(Palette.accent.opacity(0.8))
+            Text(folder.map { "New chat in \($0.name)" } ?? "Ask, or describe a change")
+                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text).multilineTextAlignment(.center)
+            Text(subtitle(thread: thread, folder: folder)).font(.system(size: 12)).foregroundStyle(Palette.textMuted)
+                .multilineTextAlignment(.center)
+            VStack(alignment: .leading, spacing: 7) {
+                hintRow("text.line.first.and.arrowtriangle.forward", "Pick lines in a file's gutter, then Ask or Change…")
+                hintRow("wand.and.rays", "Small changes come back as one-click jobs, checked and reviewed")
+                hintRow("rectangle.righthalf.inset.filled", "Pages, diagrams and charts open beside this chat")
+            }
+            .padding(.top, 6)
+            Spacer()
+        }
+        .padding(.horizontal, 22)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func hintRow(_ symbol: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(Palette.lavenderGray).frame(width: 16)
+            Text(text).font(.system(size: 12)).foregroundStyle(Palette.textMuted).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func full(thread: ChatThread?, folder: ChatFolder?) -> some View {
         ZStack {
             ChevronWatermark(width: 760)
             VStack(spacing: 26) {
@@ -435,6 +531,7 @@ struct ChatEmptyState: View {
 
 struct Composer: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.inChatPanel) private var inPanel
     @FocusState private var focused: Bool
     @State private var dropTargeted = false
 
@@ -495,14 +592,15 @@ struct Composer: View {
                         ParticipantsMenu(participants: participants, mergeAnswers: thread.mergeAnswers == true,
                                          onMerge: { model.send(.setMergeAnswers(threadID: thread.id, enabled: $0)) },
                                          replyMode: thread.effectiveReplyMode,
-                                         onReplyMode: { model.send(.setReplyMode(threadID: thread.id, mode: $0)) }) { new in
+                                         onReplyMode: { model.send(.setReplyMode(threadID: thread.id, mode: $0)) },
+                                         compact: inPanel) { new in
                             model.send(.setParticipants(threadID: thread.id, participants: new))
                         }
                         if let first = participants.first {
-                            EffortMenu(selection: first) { level in model.updateOrchestrator { $0.effort = level } }
+                            EffortMenu(selection: first, compact: inPanel) { level in model.updateOrchestrator { $0.effort = level } }
                         }
                     }
-                    if model.hasRepository { DelegationButton() }
+                    if model.hasRepository { DelegationButton(compact: inPanel) }
                     Spacer()
                     DictationButton()
                     if model.isBusy {
@@ -513,7 +611,11 @@ struct Composer: View {
                         .buttonStyle(.plain).help("Stop")
                     } else {
                         Button { plan() } label: {
-                            Label("Plan", systemImage: "list.bullet.rectangle").font(.system(size: 12, weight: .medium))
+                            if inPanel {
+                                Image(systemName: "list.bullet.rectangle").font(.system(size: 12, weight: .medium))
+                            } else {
+                                Label("Plan", systemImage: "list.bullet.rectangle").font(.system(size: 12, weight: .medium))
+                            }
                         }
                         .buttonStyle(.secondary)
                         .keyboardShortcut(.return, modifiers: [.command, .shift])
@@ -545,10 +647,12 @@ struct Composer: View {
                 return !files.isEmpty
             } isTargeted: { dropTargeted = $0 }
 
-            Text(hint).font(.system(size: 10.5)).foregroundStyle(Palette.textFaint)
+            if !inPanel {
+                Text(hint).font(.system(size: 10.5)).foregroundStyle(Palette.textFaint)
+            }
         }
-        .padding(.horizontal, 28).padding(.top, 6).padding(.bottom, 14)
-        .frame(maxWidth: ChatView.column + 56).frame(maxWidth: .infinity)
+        .padding(.horizontal, inPanel ? 12 : 28).padding(.top, 6).padding(.bottom, inPanel ? 12 : 14)
+        .frame(maxWidth: inPanel ? .infinity : ChatView.column + 56).frame(maxWidth: .infinity)
         .background(Palette.base)
         .onChange(of: model.composerFocusRequest) { focused = true }
         .onChange(of: model.composerText) { model.composerEdited() }
@@ -777,6 +881,8 @@ struct ParticipantsMenu: View {
     var replyMode: ChatReplyMode = .orchestrated
     /// Set in chats: one orchestrated answer, or every AI answering.
     var onReplyMode: ((ChatReplyMode) -> Void)? = nil
+    /// In the chat panel beside the tabs: the AIs' marks only, the names in the help tag.
+    var compact = false
     let onChange: ([ModelSelection]) -> Void
     @State private var hovered = false
 
@@ -826,7 +932,9 @@ struct ParticipantsMenu: View {
                 HStack(spacing: -5) {
                     ForEach(participants, id: \.provider) { ProviderAvatar(provider: $0.provider, size: 18) }
                 }
-                Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(hovered ? Palette.text : Palette.textSoft).lineLimit(1)
+                if !compact {
+                    Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(hovered ? Palette.text : Palette.textSoft).lineLimit(1)
+                }
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(Palette.textFaint)
             }
             .padding(.leading, 5).padding(.trailing, 9).frame(height: 28)
@@ -836,7 +944,7 @@ struct ParticipantsMenu: View {
             .onHover { hovered = $0 }
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .help("Choose the AIs and models")
+        .help(compact ? "\(title): choose the AIs and models" : "Choose the AIs and models")
     }
 
     private var title: String {
@@ -872,6 +980,7 @@ struct ParticipantsMenu: View {
 // MARK: - Plan
 
 struct PlanCard: View {
+    @Environment(\.inChatPanel) private var inPanel
     @Environment(AppModel.self) private var model
     let proposed: ProposedPlan
     /// Approve once: each task that passes is merged and the next one starts. Remembered between plans.
@@ -887,9 +996,11 @@ struct PlanCard: View {
                 Text("\(tasks.count) task\(tasks.count == 1 ? "" : "s") · by \(proposed.orchestrator.provider.displayName)")
                     .font(.system(size: 11.5)).foregroundStyle(Palette.textFaint)
                 if let check = proposed.check { checkBadge(check) }
-                Spacer()
-                lineup(tasks)
+                Spacer(minLength: 6)
+                // The order of work; beside the tabs there's no room for it, and each task row shows its AI.
+                if !inPanel { lineup(tasks).fixedSize() }
             }
+            .lineLimit(1)
             .padding(.horizontal, 14).frame(height: 36)
             .background(Palette.well)
             Rectangle().fill(Palette.hairline).frame(height: 1)
@@ -900,16 +1011,22 @@ struct PlanCard: View {
                         Text(task.id).font(.system(size: 11.5, weight: .semibold, design: .monospaced)).foregroundStyle(Palette.accent)
                             .frame(width: 26, alignment: .leading).padding(.top, 5)
                         VStack(alignment: .leading, spacing: 5) {
-                            HStack(spacing: 8) {
+                            if inPanel {
+                                // Narrow: the title on its own line, then what kind of work and who does it.
                                 Text(task.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.text)
-                                if let kind = task.kind {
-                                    Label(kind.title, systemImage: kind.symbol).font(.system(size: 10.5, weight: .medium))
-                                        .foregroundStyle(Palette.lavenderGray)
-                                        .padding(.horizontal, 6).frame(height: 18)
-                                        .background(Palette.accentWash, in: Capsule())
+                                    .fixedSize(horizontal: false, vertical: true)
+                                HStack(spacing: 8) {
+                                    kindChip(task)
+                                    Spacer(minLength: 4)
+                                    workerMenu(task)
                                 }
-                                Spacer(minLength: 8)
-                                workerMenu(task)
+                            } else {
+                                HStack(spacing: 8) {
+                                    Text(task.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.text)
+                                    kindChip(task)
+                                    Spacer(minLength: 8)
+                                    workerMenu(task)
+                                }
                             }
                             Text(task.description).font(.system(size: 12.5)).foregroundStyle(Palette.textMuted).textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -965,6 +1082,16 @@ struct PlanCard: View {
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.lavenderGray.opacity(0.22), lineWidth: 1))
+    }
+
+    @ViewBuilder private func kindChip(_ task: TaskDefinition) -> some View {
+        if let kind = task.kind {
+            Label(kind.title, systemImage: kind.symbol).font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(Palette.lavenderGray)
+                .lineLimit(1).fixedSize()
+                .padding(.horizontal, 6).frame(height: 18)
+                .background(Palette.accentWash, in: Capsule())
+        }
     }
 
     private func worker(for task: TaskDefinition) -> ModelSelection {

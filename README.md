@@ -55,6 +55,19 @@ Then choose who does what, or let Platform choose:
 
 ![Delegation: each kind of work goes to an AI, model and effort, with a second AI to take over](docs/images/delegation.png)
 
+## An editor with the team beside it
+
+Platform looks and works like a code editor: an explorer with your files and their git status, tabs (a single click
+previews, a double click keeps the tab), and the chat docked beside whatever is open.
+
+- **Point at code.** Click a line number (shift-click for a range), then **Ask** or **Change…**: the lines go into the
+  chat with their path.
+- **Small steps, not one giant change.** A small request comes back as a one-task job you approve in a click. Its card
+  stays in the chat and shows the work live: who is on it, the checks, the other AI's review, the diff and screenshots,
+  then **Merge**. Bigger work starts with its first visible step, and the AI says what it would do next.
+- **Artifacts beside the chat.** A page, diagram or chart an AI makes opens in a tab next to the conversation, and the
+  AI asks what you would change.
+
 ## How a plan runs
 
 ```mermaid

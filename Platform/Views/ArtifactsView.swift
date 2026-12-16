@@ -125,7 +125,7 @@ struct ArtifactView: View {
                                 .textSelection(.enabled).padding(20).frame(maxWidth: .infinity, alignment: .leading)
                         }
                     } else {
-                        content(artifact)
+                        content(artifact).environment(\.inArtifactTab, true)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -144,29 +144,52 @@ struct ArtifactView: View {
         }
     }
 
+    /// An editor-style bar: what it is and where it came from, then Change… and the small actions as icons, so it
+    /// fits a tab beside the chat.
     private func header(_ artifact: Artifact) -> some View {
         HStack(spacing: 10) {
             Image(systemName: artifact.kind.icon).font(.system(size: 13)).foregroundStyle(Palette.accent)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(artifact.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.text).lineLimit(1)
-                HStack(spacing: 6) {
-                    Text("\(artifact.kind.label) by \(artifact.provider?.displayName ?? "an AI") · \(Format.ago(artifact.createdAt)) ·")
+            VStack(alignment: .leading, spacing: 1) {
+                Text(artifact.title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Palette.text)
+                HStack(spacing: 4) {
+                    Text("\(artifact.kind.label) · \(artifact.provider?.displayName ?? "an AI") · \(Format.ago(artifact.createdAt)) ·")
                         .foregroundStyle(Palette.textFaint)
-                    Button(artifact.threadTitle) { model.openChat(artifact.threadID); model.show(.chats, toggle: false) }
-                        .buttonStyle(.ghost).lineLimit(1)
+                    Button(artifact.threadTitle) { model.openChat(artifact.threadID); model.revealChat() }
+                        .buttonStyle(.ghost)
+                        .help("Open the chat it came from")
                 }
-                .font(.system(size: 11.5))
+                .font(.system(size: 11))
             }
-            Spacer()
-            Button(showSource ? "Preview" : "Source") { showSource.toggle() }.buttonStyle(.secondary)
-            CopyButton(text: artifact.source, label: "Copy")
-            if artifact.kind == .page || artifact.kind == .svg {
-                Button("Open in Browser") { openInBrowser(artifact) }.buttonStyle(.secondary)
+            .lineLimit(1)
+            Spacer(minLength: 8)
+            HStack(spacing: 4) {
+                Button {
+                    if model.workspace.activeThreadID != artifact.threadID { model.openChat(artifact.threadID) }
+                    model.composerText = "Change “\(artifact.title)”: "
+                    model.revealChat()
+                } label: { Label("Change…", systemImage: "wand.and.rays").font(.system(size: 11.5, weight: .medium)) }
+                    .buttonStyle(HeaderChipStyle(tint: Palette.accent))
+                    .help("Say what to change in the chat it came from")
+                    .padding(.trailing, 4)
+                Button { showSource.toggle() } label: {
+                    Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 11.5))
+                        .foregroundStyle(showSource ? Palette.accentBright : Palette.lavenderGray)
+                }
+                .buttonStyle(IconButtonStyle(size: 26)).help(showSource ? "Show the preview" : "Show the source")
+                Button { copy(artifact.source) } label: { Image(systemName: "doc.on.doc").font(.system(size: 11.5)) }
+                    .buttonStyle(IconButtonStyle(size: 26)).help("Copy the source")
+                if artifact.kind == .page || artifact.kind == .svg {
+                    Button { openInBrowser(artifact) } label: { Image(systemName: "safari").font(.system(size: 12)) }
+                        .buttonStyle(IconButtonStyle(size: 26)).help("Open in your browser")
+                }
+                Button { save(artifact) } label: { Image(systemName: "square.and.arrow.down").font(.system(size: 12)) }
+                    .buttonStyle(IconButtonStyle(size: 26)).help("Save…")
             }
-            Button("Save…") { save(artifact) }.buttonStyle(.primary)
+            .fixedSize()
         }
-        .padding(.horizontal, 20).padding(.vertical, 12)
-        .background(Palette.raised)
+        .padding(.leading, 16).padding(.trailing, 10)
+        .frame(height: 46)
+        .background(Palette.base)
         .overlay(alignment: .bottom) { Rectangle().fill(Palette.hairline).frame(height: 1) }
     }
 
@@ -209,24 +232,6 @@ struct ArtifactView: View {
 }
 
 // MARK: - In a reply
-
-/// A ```html page in a reply: a live preview with a way to open it full-size.
-struct PageBlock: View {
-    @Environment(AppModel.self) private var model
-    let source: String
-    @State private var showSource = false
-
-    var body: some View {
-        VisualFrame(kind: "page", source: source, showSource: $showSource) {
-            SandboxedPage(html: source)
-                .frame(height: 420)
-                .overlay(alignment: .bottomTrailing) {
-                    Button("Open in Artifacts") { model.openArtifact(source: source) }
-                        .buttonStyle(.primary).padding(10)
-                }
-        }
-    }
-}
 
 /// A page made by an AI, shown with its scripts but cut off from the network and from your files: a
 /// Content-Security-Policy allows only what is inline, and navigation away is refused (links open in your browser).

@@ -492,7 +492,7 @@ private struct CodeFence: View {
         case CommandAsk.fence where ready:
             CommandAskBlock(command: code)
         case "html" where ready && ArtifactExtractor.kind(language: "html", source: code) == .page:
-            PageBlock(source: code)
+            ArtifactCard(kind: .page, source: code)
         case "mermaid" where ready:
             DiagramBlock(source: code)
         case "chart" where ready, "json chart" where ready:
@@ -554,38 +554,10 @@ struct CopyButton: View {
     }
 }
 
-/// Light syntax colouring: comments, strings, numbers and common keywords. Not a parser; enough to
-/// make code in replies readable at a glance.
+/// Code blocks in replies use the same colouring as files (`Syntax`).
 enum CodeHighlighter {
-    static let keywords: Set<String> = [
-        "func", "let", "var", "if", "else", "guard", "return", "for", "in", "while", "switch", "case", "default", "struct",
-        "class", "enum", "protocol", "extension", "import", "public", "private", "internal", "static", "async", "await",
-        "throws", "try", "catch", "do", "self", "nil", "true", "false", "init", "some", "any", "actor", "where",
-        "def", "lambda", "from", "as", "with", "yield", "None", "True", "False", "and", "or", "not", "pass", "raise",
-        "const", "function", "export", "new", "this", "null", "undefined", "typeof", "interface", "type", "implements",
-        "fn", "pub", "mut", "impl", "use", "mod", "match", "package", "go", "defer", "chan", "select", "break", "continue",
-    ]
-
     static func highlight(_ code: String, language: String) -> AttributedString {
-        var out = AttributedString(code)
-        out.foregroundColor = Palette.textSoft
-        guard code.count < 40_000, !["", "text", "txt", "plain", "log", "output", "console"].contains(language) else { return out }
-        let hashComments = ["python", "py", "bash", "sh", "zsh", "shell", "ruby", "rb", "yaml", "yml", "toml", "perl", "r", "dockerfile", "make", "makefile"]
-            .contains(language)
-        let ns = code as NSString
-        func color(_ pattern: String, _ c: Color, options: NSRegularExpression.Options = []) {
-            guard let regex = try? NSRegularExpression(pattern: pattern, options: options) else { return }
-            for match in regex.matches(in: code, range: NSRange(location: 0, length: ns.length)) {
-                guard let range = Range(match.range, in: code), let r = Range(range, in: out) else { continue }
-                out[r].foregroundColor = c
-            }
-        }
-        color(#"\b\d+(\.\d+)?\b"#, Color(hex: 0xE8B3D6))
-        let words = keywords.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
-        color("\\b(\(words))\\b", Palette.accent)
-        color(#""(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'"#, Color(hex: 0x9FD4B0))
-        color(hashComments ? #"#[^\n]*"# : #"//[^\n]*|/\*[\s\S]*?\*/"#, Palette.textFaint)
-        return out
+        Syntax.highlight(code, language: language)
     }
 }
 
@@ -656,8 +628,19 @@ private struct SVGBlock: View {
     }
 }
 
+private struct InArtifactTabKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// Drawn in an artifact's own tab, where "open beside the chat" has nothing to open.
+    var inArtifactTab: Bool {
+        get { self[InArtifactTabKey.self] }
+        set { self[InArtifactTabKey.self] = newValue }
+    }
+}
+
 /// The frame around a drawn visual: its kind, Source / Copy image buttons, and the source on demand.
 struct VisualFrame<Content: View>: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.inArtifactTab) private var inArtifactTab
     let kind: String
     let source: String
     @Binding var showSource: Bool
@@ -670,6 +653,14 @@ struct VisualFrame<Content: View>: View {
             HStack(spacing: 14) {
                 Text(kind).font(.system(size: 11, design: .monospaced)).foregroundStyle(Palette.textFaint)
                 Spacer()
+                if !inArtifactTab {
+                    Button { model.openArtifact(source: source) } label: {
+                        Label("Open beside chat", systemImage: "rectangle.righthalf.inset.filled")
+                            .font(.system(size: 11)).foregroundStyle(Palette.textMuted)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Open it in a tab next to the chat, full size")
+                }
                 if let image {
                     Button {
                         guard let img = image() else { return }

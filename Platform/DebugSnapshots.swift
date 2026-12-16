@@ -56,6 +56,7 @@ import PlatformEngine
             }
             let steps: [(String, () -> Void)] = [
                 ("1-chat", {
+                    model.closeAllTabs()
                     model.show(.chats, toggle: false)
                     model.selection = .chat
                     model.composerText = "Add a --loud flag to the CLI that calls shout()\nand cover it with a test"
@@ -81,7 +82,54 @@ import PlatformEngine
                                                       requestText: "Add a --loud flag", threadID: model.activeThread?.id,
                                                       assignments: ["T3": ModelSelection(provider: .codex, model: "gpt-6.2-sol", effort: "medium")])
                 }),
-                ("2-new-chat", { model.proposedPlan = nil; model.composerText = "/"; model.newChat() }),
+                ("20-ide", {
+                    // The IDE: the explorer, a file with lines picked, and the chat beside it.
+                    model.proposedPlan = nil
+                    model.closeAllTabs()
+                    model.show(.explorer, toggle: false)
+                    model.expandedFolders = ["Platform", "Platform/Views"]
+                    model.chat = [
+                        ChatMessage(role: .user, text: "About `Platform/Views/ChatView.swift` lines 7–20: why is the column fixed at 780?",
+                                    timestamp: Date().addingTimeInterval(-90)),
+                        ChatMessage(role: .assistant, text: "It keeps lines readable at about 90 characters when the chat fills the window. In the panel beside your tabs the chat uses the panel's whole width instead, so nothing is wasted.\n\nIf you want it wider when the window is large, it could grow to 900 above 1600 points. Want that as a small job?",
+                                    timestamp: Date().addingTimeInterval(-60), provider: .claude),
+                    ]
+                    model.openFile("Platform/Views/ChatView.swift", pinned: true, lines: 7...20)
+                }),
+                ("20b-ide-page", {
+                    model.closeAllTabs()
+                    model.show(.explorer, toggle: false)
+                    model.openFile("README.md", pinned: true)
+                    let reply = ChatMessage(role: .assistant, text: samplePage + "\n\nWhat would you change: the order of the totals, or the button?", provider: .claude)
+                    model.chat = [ChatMessage(role: .user, text: "Sketch the new checkout as a clickable page"), reply]
+                    model.artifacts = ArtifactExtractor.extract(reply, threadID: model.workspace.activeThreadID ?? UUID(), threadTitle: "Checkout")
+                    if let page = model.artifacts.first { model.openArtifact(source: page.source) }
+                }),
+                ("20c-work-card", {
+                    model.closeAllTabs()
+                    model.show(.chats, toggle: false)
+                    sampleWork(model, status: .readyToMerge)
+                }),
+                ("20d-work-panel", {
+                    model.show(.explorer, toggle: false)
+                    sampleWork(model, status: .verifying)
+                    model.openFile("Platform/Views/WorkCard.swift", pinned: true)
+                }),
+                ("20e-plan-panel", {
+                    // A plan proposed in the chat beside a file.
+                    model.openFile(".gitignore", pinned: true)
+                    let tasks = [
+                        TaskDefinition(id: "T1", title: "Design the flag parsing module", description: "Define how flags are parsed and validated.",
+                                       agent: .codex, acceptanceCriteria: ["Parser API documented"], kind: .architecture),
+                        TaskDefinition(id: "T2", title: "Implement --loud", description: "Wire the flag to shout().",
+                                       agent: .claude, acceptanceCriteria: ["--loud prints upper case"], kind: .implementation),
+                    ]
+                    model.proposedPlan = ProposedPlan(plan: TaskPlan(goal: "Add a --loud flag", tasks: tasks),
+                                                      orchestrator: ModelSelection(provider: .claude, model: "opus", effort: "high"),
+                                                      requestText: "Add a --loud flag", threadID: model.activeThread?.id)
+                }),
+                ("20f-plan-panel-bottom", { scrollMainToBottom() }),
+                ("2-new-chat", { model.proposedPlan = nil; model.closeAllTabs(); model.composerText = "/"; model.newChat() }),
                 ("3-project", {
                     model.composerText = ""
                     if let f = model.workspace.folders.first { model.selection = .project(f.id) }
@@ -139,6 +187,7 @@ import PlatformEngine
                 }),
                 ("11b-imported-bottom", { scrollMainToBottom() }),
                 ("12-rich-a", {
+                    model.closeAllTabs()
                     model.selection = .chat
                     model.chat = [ChatMessage(role: .user, text: "How would you spec out the division of labor?"), sampleReply]
                 }),
@@ -147,11 +196,12 @@ import PlatformEngine
                     guard let path = ProcessInfo.processInfo.environment["PLATFORM_SAMPLE_MESSAGE"],
                           let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
                           let real = try? JSONDecoder().decode(ChatMessage.self, from: data) else { return }
+                    model.closeAllTabs()
                     model.chat = [ChatMessage(role: .user, text: "how would you spec out the division of labor for the software development"), real]
                 }),
                 ("13-real-b", { scrollMain(to: 0) }),
                 ("13-real-c", { scrollMain(to: 0.5) }),
-                ("14-sample", { model.chat = [ChatMessage(role: .user, text: "How would you spec out the division of labor?"), sampleReply] }),
+                ("14-sample", { model.closeAllTabs(); model.chat = [ChatMessage(role: .user, text: "How would you spec out the division of labor?"), sampleReply] }),
                 ("15-terminal-new", { model.show(.terminal, toggle: false); model.selection = .terminal(nil) }),
                 ("15b-terminal-server", { model.runCommand("python3 -u -m http.server 8787 --bind 127.0.0.1") }),
                 ("15c-terminal-checked", {
@@ -161,6 +211,7 @@ import PlatformEngine
                 }),
                 ("15d-terminal-failed", { model.runCommand("echo building; echo 'error: missing semicolon at src/app.ts:12' >&2; exit 2") }),
                 ("15e-command-request", {
+                    model.closeAllTabs()
                     model.show(.chats, toggle: false)
                     model.selection = .chat
                     model.chat = [ChatMessage(role: .user, text: "Does the dev server still start after the router change?"),
@@ -186,10 +237,12 @@ import PlatformEngine
                 }),
                 ("17b-artifacts-diagram", { model.selection = .artifact(model.artifacts.first { $0.kind == .diagram }?.id) }),
                 ("17c-page-in-chat", {
+                    model.closeAllTabs()
                     model.activity = .chats
-                    model.selection = .chat
-                    model.chat = [ChatMessage(role: .user, text: "Sketch the new checkout as a clickable page"),
-                                  ChatMessage(role: .assistant, text: samplePage, provider: .claude)]
+                    let reply = ChatMessage(role: .assistant, text: samplePage, provider: .claude)
+                    model.chat = [ChatMessage(role: .user, text: "Sketch the new checkout as a clickable page"), reply]
+                    model.artifacts = ArtifactExtractor.extract(reply, threadID: model.workspace.activeThreadID ?? UUID(), threadTitle: "Checkout")
+                    if let page = model.artifacts.first { model.openArtifact(source: page.source) }
                 }),
                 ("18-report-card", {
                     if let path = ProcessInfo.processInfo.environment["PLATFORM_SAMPLE_LEDGER"],
@@ -267,6 +320,82 @@ import PlatformEngine
             model.generalChat = false
             if let repo = model.status.recentRepositories.first { model.send(.openRepository(path: repo)) }
         }
+    }
+
+    /// A small job approved in the active chat, at `status`, with its review and diff.
+    static func sampleWork(_ model: AppModel, status: TaskStatus) {
+        if model.workspace.activeThread == nil {
+            let made = ChatThread(title: "Add a --loud flag", messageCount: 2)
+            model.workspace.threads.insert(made, at: 0)
+            model.workspace.activeThreadID = made.id
+        }
+        let thread = model.workspace.activeThreadID ?? UUID()
+        let approved = Date().addingTimeInterval(-240)
+        let planID = UUID()
+        let definition = TaskDefinition(id: "T1", title: "Add a --loud flag to the CLI", description: "Wire --loud to shout() and test it.",
+                                        agent: .claude, acceptanceCriteria: ["--loud prints the greeting in upper case", "A test covers it"],
+                                        kind: .implementation)
+        let plan = ApprovedPlan(id: planID, plan: TaskPlan(goal: definition.title, tasks: [definition]), approvedAt: approved,
+                                initialCommit: "a1b2c3d", expectedTargetHead: "a1b2c3d", targetBranch: "main", configHash: "",
+                                ledgerRevision: 1, workerModels: [:], status: .active, mergeWhenReady: false, threadID: thread)
+        var task = AgentTask(definition: definition, planID: planID, status: status)
+        task.worker = ModelSelection(provider: .claude, model: "opus", effort: "high")
+        task.attempt = 1
+        task.startedAt = approved.addingTimeInterval(5)
+        task.baseCommit = "a1b2c3d"
+        if status != .running && status != .queued {
+            task.candidateCommit = "e4f5a6b"
+            task.changedFiles = ["Sources/hello/main.swift", "Tests/helloTests/LoudTests.swift"]
+        }
+        if status == .readyToMerge || status == .merged {
+            task.report = TaskReport(summary: "Added `--loud`: the CLI now passes the greeting through `shout()` when the flag is set, and a new test checks the upper-case output.")
+            task.review = TaskReview(reviewer: ModelSelection(provider: .codex, model: "gpt-6.2-sol"), verdict: .approve,
+                                     summary: "Small and correct: the flag is parsed once, shout() is reused, and the test covers both paths.", issues: [])
+        }
+        var ledger = model.ledger ?? Ledger(projectID: "sample", repositoryPath: model.status.repositoryPath ?? "", targetBranch: "main")
+        ledger.plans.removeAll { $0.threadID == thread }
+        ledger.plans.append(plan)
+        ledger.tasks.append(task)
+        model.ledger = ledger
+        if status == .verifying {
+            model.verificationProgress[task.id] = [CommandResult(commandID: "build", exitCode: 0, signal: nil, duration: 12, passed: true,
+                                                                 timedOut: false, logPath: "")]
+        }
+        let diff = """
+        diff --git a/Sources/hello/main.swift b/Sources/hello/main.swift
+        --- a/Sources/hello/main.swift
+        +++ b/Sources/hello/main.swift
+        @@ -1,6 +1,11 @@
+         import Foundation
+
+        -let name = CommandLine.arguments.dropFirst().first ?? "world"
+        -print(greet(name))
+        +let arguments = CommandLine.arguments.dropFirst()
+        +let loud = arguments.contains("--loud")
+        +let name = arguments.first { !$0.hasPrefix("--") } ?? "world"
+        +let greeting = greet(name)
+        +print(loud ? shout(greeting) : greeting)
+        diff --git a/Tests/helloTests/LoudTests.swift b/Tests/helloTests/LoudTests.swift
+        new file mode 100644
+        --- /dev/null
+        +++ b/Tests/helloTests/LoudTests.swift
+        @@ -0,0 +1,8 @@
+        +import Testing
+        +@testable import hello
+        +
+        +@Test func loudShouts() {
+        +    #expect(shout(greet("ada")) == "HELLO, ADA!")
+        +}
+        """
+        model.diffs[task.id] = TaskDiff(taskID: task.id, baseCommit: "a1b2c3d", candidateCommit: "e4f5a6b",
+                                        stat: " 2 files changed, 13 insertions(+), 2 deletions(-)",
+                                        files: [.init(status: "M", path: "Sources/hello/main.swift"), .init(status: "A", path: "Tests/helloTests/LoudTests.swift")],
+                                        unified: diff, verificationSurface: [])
+        model.chat = [
+            ChatMessage(role: .user, text: "Add a --loud flag to the CLI that calls shout(), with a test", timestamp: approved.addingTimeInterval(-60)),
+            ChatMessage(role: .assistant, text: "`main.swift` reads the name from the first argument and `shout()` already exists in `Greeting.swift`, so this is one small change: parse `--loud`, route the greeting through `shout()`, and add a test.\n\nNext I'd add `--quiet` the same way, if you want it.",
+                        timestamp: approved.addingTimeInterval(-40), provider: .claude),
+        ]
     }
 
     static let samplePage = #"""

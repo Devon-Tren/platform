@@ -88,6 +88,8 @@ public enum EngineCommand: Codable, Sendable {
     case answerCommandRequest(requestID: UUID, approve: Bool, alwaysAllow: Bool)
     /// Replies with `artifacts`: the pages, SVGs, diagrams and charts the AIs made in this workspace's chats.
     case requestArtifacts
+    /// Replies with `files`: the repository's files git doesn't ignore, for the explorer. Mac only.
+    case listFiles
 
     public var isRemoteAllowed: Bool {
         switch self {
@@ -101,7 +103,7 @@ public enum EngineCommand: Codable, Sendable {
              .addContextFiles, .removeContextFile, .refreshGit, .runGit, .scanImports, .importProject, .resyncImport,
              .scanChatExport, .importChatExport, .loadGitHub, .connectGitHub, .cancelGitHubSignIn, .cloneGitHubRepository,
              .runTerminal, .stopTerminal, .restartTerminal, .removeTerminal, .requestTerminalOutput, .checkURL,
-             .answerCommandRequest, .requestArtifacts:
+             .answerCommandRequest, .requestArtifacts, .listFiles:
             false
         }
     }
@@ -225,6 +227,25 @@ public enum EngineEvent: Codable, Sendable {
     case artifacts([Artifact])
     /// New output lines of one command; `replace` sends everything kept so far instead.
     case terminalOutput(id: UUID, lines: [String], firstLine: Int, replace: Bool)
+    /// The repository's files, answering `listFiles`.
+    case files(RepositoryFiles)
+}
+
+/// The files of the open repository that git doesn't ignore (tracked, and untracked but not ignored), relative to its
+/// root and sorted. Only the Mac's explorer asks for them; a phone never gets them.
+public struct RepositoryFiles: Codable, Sendable, Hashable {
+    public var repositoryPath: String
+    public var paths: [String]
+    /// More files than `RepositoryFiles.limit`: only the first ones are listed.
+    public var truncated: Bool
+
+    public static let limit = 25_000
+
+    public init(repositoryPath: String, paths: [String], truncated: Bool) {
+        self.repositoryPath = repositoryPath
+        self.paths = paths
+        self.truncated = truncated
+    }
 }
 
 public struct CommandEnvelope: Codable, Sendable {

@@ -29,7 +29,7 @@ fi
 
 find "$out" -maxdepth 1 -name '*.png' -delete
 PLATFORM_SUPPORT_DIR="$data/support" PLATFORM_SNAPSHOT_DIR="$out" PLATFORM_SNAPSHOT_QUIET=1 PLATFORM_SNAPSHOT_REPO="$root" \
-PLATFORM_SNAPSHOT_ONLY="${PLATFORM_SNAPSHOT_ONLY:-1-chat,1c-plan,3-project,5-tasks,7-settings,9-general}" \
+PLATFORM_SNAPSHOT_ONLY="${PLATFORM_SNAPSHOT_ONLY:-1-chat,1c-plan,20-ide,3-project,5-tasks,7-settings,9-general}" \
   .build/verify/Build/Products/Debug/Platform.app/Contents/MacOS/Platform >"$data/app.log" 2>&1 &
 pid=$!
 for _ in $(seq 1 240); do

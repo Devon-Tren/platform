@@ -12,6 +12,14 @@ extension Engine {
         }
     }
 
+    /// The explorer's file list: what git tracks plus untracked files it doesn't ignore.
+    func listFiles() async throws {
+        let project = try requireProject()
+        let listed = try await project.git.files(project.repositoryRoot, limit: RepositoryFiles.limit)
+        guard self.project?.store === project.store else { return }
+        emit(.files(RepositoryFiles(repositoryPath: project.repositoryRoot, paths: listed.paths, truncated: listed.truncated)))
+    }
+
     func runGit(_ action: GitAction) async throws {
         let project = try requireProject()
         if let running = status.gitAction { throw EngineError("\(running.progressLabel.dropLast()) is still running.") }

@@ -338,6 +338,21 @@ public struct GitManager: Sendable {
         text.replacingOccurrences(of: #"(://)[^/@\s]+@"#, with: "$1", options: .regularExpression)
     }
 
+    /// Tracked files and untracked ones git doesn't ignore, relative to `root`, sorted, at most `limit`. A tracked file
+    /// deleted from the working tree is left out.
+    public func files(_ root: String, limit: Int) async throws -> (paths: [String], truncated: Bool) {
+        let listed = try await check(["ls-files", "--cached", "--others", "--exclude-standard", "-z"], in: root, timeout: .seconds(30))
+        var seen = Set<String>()
+        var paths: [String] = []
+        for entry in listed.split(separator: "\0", omittingEmptySubsequences: true) {
+            let path = String(entry)
+            guard seen.insert(path).inserted, FileManager.default.fileExists(atPath: (root as NSString).appendingPathComponent(path)) else { continue }
+            paths.append(path)
+        }
+        paths.sort { $0.localizedStandardCompare($1) == .orderedAscending }
+        return (Array(paths.prefix(limit)), paths.count > limit)
+    }
+
     public func overview(_ root: String) async throws -> GitOverview {
         let state = try await inspect(root)
         var overview = GitOverview(branch: state.branch, head: state.head)

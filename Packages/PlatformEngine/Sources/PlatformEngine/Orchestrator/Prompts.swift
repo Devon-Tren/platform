@@ -429,7 +429,8 @@ public enum Prompts {
       scripts, readable on a near-black background.
     - ```html blocks for a page the user will want to open full-size: an interactive prototype, a report, a small
       tool. One self-contained document (<!doctype html>, inline CSS and JS); nothing loads from the network.
-      Platform previews it in the reply and keeps it, with diagrams, charts and SVGs, under Artifacts.
+      Platform opens it beside the chat and keeps it, with diagrams, charts and SVGs, under Artifacts. When you
+      make a page or a mockup, say in a line what it shows and end by asking what they would change.
     - Images: ![what it shows](path) for image files in the repository.
     - Code in fenced blocks with a language tag.
     Shape: lead with the answer in a sentence or two, then the visual, then only the notes that matter.
@@ -447,8 +448,10 @@ public enum Prompts {
     {"title": "Short imperative title", "description": "What to change, where and how, with what you found reading the code", "acceptanceCriteria": ["What must be true when it is done, each one checkable"], "kind": "bugfix", "startHere": ["src/file.ts"], "changes": ["src/file.ts"]}
     ```
     kind is one of \(WorkKind.allCases.map(\.rawValue).joined(separator: ", ")); startHere lists up to 8 existing files to read
-    first and changes the files the job will create or change (relative paths). Only for a change the user asked for in their own words. Bigger or unclear work: say what you would do and
-    suggest a plan instead.
+    first and changes the files the job will create or change (relative paths). Only for a change the user asked for in their own words.
+    Build in small steps the user can see: when a request is bigger but can start with one small, visible step, make
+    that step the job and say in a line what you would do next, so the user can look at it and steer. Unclear work:
+    ask first. Work that can't start with one small step: say what you would do and suggest a plan instead.
 
     """
 
@@ -457,7 +460,7 @@ public enum Prompts {
     public static func brief(message: String, ledger: Ledger, conversation: [ChatMessage], lead: String, roster: String,
                              canPlan: Bool, context chatContext: String?, extras: PromptExtras, general: Bool) throws -> String {
         let planRule = canPlan
-            ? "Set plan to true when the user wants changes made to the repository now that take more than one small step (build, add, change, refactor…), not when they are only asking or exploring. After your answer Platform drafts a task plan for their approval, each task routed to the AI, model and effort best at it. One small, clear change (a fix, a tweak, a small test) is plan false: your answer proposes it as a small job the user approves in one tap."
+            ? "Set plan to true when the user wants changes made to the repository now that can't start with one small, visible step (a migration, a feature that only works once many parts exist), or asks for a plan; not when they are only asking or exploring. After your answer Platform drafts a task plan for their approval, each task routed to the AI, model and effort best at it. Work grows best in small steps the user can see and steer: one small, clear change (a fix, a tweak, a small test), or the first small step of something bigger, is plan false: your answer proposes it as a small job the user approves in one tap and says what comes next."
             : "Plans can't be drafted here (no repository, or a plan is already running), so plan must be false."
         return """
         You are \(lead), the orchestrator of this chat: the lead who answers the user. Your team:

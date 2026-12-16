@@ -69,6 +69,17 @@ struct PlatformApp: App {
                 Button(model.sidebarVisible ? "Hide Side Bar" : "Show Side Bar") { model.sidebarVisible.toggle() }
                     .keyboardShortcut("b")
                 Divider()
+                Button(model.chatPanelVisible ? "Hide Chat Beside Tabs" : "Show Chat Beside Tabs") {
+                    if model.chatPanelVisible { model.chatPanelVisible = false } else { model.revealChat() }
+                }
+                .keyboardShortcut("b", modifiers: [.command, .option])
+                .disabled(model.tabs.isEmpty)
+                Button("Close Tab") { if let tab = model.activeTab { model.closeTab(tab) } }
+                    .disabled(model.activeTab == nil)
+                Button("Close All Tabs") { model.closeAllTabs() }
+                    .disabled(model.tabs.isEmpty)
+                Divider()
+                Button("Explorer") { model.show(.explorer, toggle: false) }.keyboardShortcut("e", modifiers: [.command, .shift])
                 Button("Chats") { model.show(.chats, toggle: false) }.keyboardShortcut("1")
                 Button("Tasks") { model.show(.tasks, toggle: false) }.keyboardShortcut("2")
                 Button("Source Control") { model.show(.git, toggle: false) }.keyboardShortcut("3")

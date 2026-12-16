@@ -10,8 +10,16 @@ enum TaskTab: String, CaseIterable, Identifiable {
 struct TaskDetailView: View {
     @Environment(AppModel.self) private var model
     let task: AgentTask
-    @State private var tab: TaskTab = .log
     @State private var confirm: ConfirmRequest?
+
+    /// Kept per task, so a task opened from the chat on its diff stays there; a finished change opens on its diff.
+    private var tab: TaskTab {
+        get {
+            model.taskTabs[task.id]
+                ?? (task.candidateCommit != nil && [.readyToMerge, .merged].contains(task.status) ? .diff : .log)
+        }
+        nonmutating set { model.taskTabs[task.id] = newValue }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

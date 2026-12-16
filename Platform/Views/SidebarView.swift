@@ -371,7 +371,8 @@ struct ChatRow: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        let selected = model.showsShell && model.selection == .chat && model.workspace.activeThreadID == thread.id
+        // The chat on screen: in the main area with no tabs open, or in the panel beside them.
+        let selected = model.showsShell && (model.tabs.isEmpty || model.chatPanelVisible) && model.workspace.activeThreadID == thread.id
         let replying = model.status.replyingThreadID == thread.id && model.isBusy
         Button { model.openChat(thread.id) } label: {
             HStack(spacing: 6) {

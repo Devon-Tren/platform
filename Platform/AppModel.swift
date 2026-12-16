@@ -18,13 +18,16 @@ enum Selection: Hashable {
     case report
     /// Where the active (or latest) plan's time went: each task's steps on one timeline.
     case timeline
+    /// A file of the repository, by its path relative to the repository's root.
+    case file(String)
 }
 
 /// The activity bar: which list the side bar shows.
 enum SideActivity: String, CaseIterable {
-    case chats, tasks, git, terminal, artifacts
+    case explorer, chats, tasks, git, terminal, artifacts
     var title: String {
         switch self {
+        case .explorer: "Explorer"
         case .chats: "Chats"
         case .tasks: "Tasks"
         case .git: "Source Control"
@@ -34,6 +37,7 @@ enum SideActivity: String, CaseIterable {
     }
     var icon: String {
         switch self {
+        case .explorer: "doc.on.doc"
         case .chats: "bubble.left.and.text.bubble.right"
         case .tasks: "checklist"
         case .git: "arrow.triangle.branch"
@@ -45,7 +49,7 @@ enum SideActivity: String, CaseIterable {
     var needsRepository: Bool {
         switch self {
         case .chats, .artifacts: false
-        case .tasks, .git, .terminal: true
+        case .explorer, .tasks, .git, .terminal: true
         }
     }
 }
@@ -87,7 +91,39 @@ final class AppModel {
     /// Open the command just started once it shows up.
     @ObservationIgnored private var pendingRun: (command: String, after: Date)?
 
-    var selection: Selection = .chat
+    /// The editor's tabs, left to right. The chat is never a tab: it fills the window while no tab is open, and sits
+    /// in its own panel beside the tabs once one is.
+    var tabs: [Selection] = []
+    /// The tab in front; nil only while no tab is open.
+    var activeTab: Selection?
+    /// The tab the next single click in a side bar replaces, as in VS Code (shown in italics). Double-clicking a row
+    /// or a tab keeps it.
+    var previewTab: Selection?
+    /// What the main area shows: the tab in front, or the chat while no tab is open. Setting it opens a tab (the chat
+    /// only comes forward: its panel shows and the composer takes focus).
+    var selection: Selection {
+        get { activeTab ?? .chat }
+        set {
+            if newValue == .chat { revealChat() } else { open(newValue) }
+        }
+    }
+    /// The chat beside the tabs.
+    var chatPanelVisible = UserDefaults.standard.object(forKey: "chatPanelVisible") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(chatPanelVisible, forKey: "chatPanelVisible") }
+    }
+    var chatPanelWidth: Double = UserDefaults.standard.object(forKey: "chatPanelWidth") as? Double ?? 460 {
+        didSet { UserDefaults.standard.set(chatPanelWidth, forKey: "chatPanelWidth") }
+    }
+    /// The explorer's list of the repository's files, and the folders opened in it.
+    var files: RepositoryFiles?
+    var expandedFolders: Set<String> = []
+    @ObservationIgnored private var filesRequested = false
+    /// The repository the open tabs belong to.
+    @ObservationIgnored private var tabsRepository: String?
+    /// Lines picked in a file's gutter, by path: the first and last line, counted from 1.
+    var fileSelection: [String: ClosedRange<Int>] = [:]
+    /// Chats whose replies have been seen, so an artifact opens beside the chat only when it's new.
+    @ObservationIgnored private var seenMessages: Set<UUID> = []
     /// The delegation popover above the composer.
     var showDelegation = false
     /// No repository, but the chat shell instead of the welcome page.
@@ -248,10 +284,122 @@ final class AppModel {
         if approve { pendingRun = (request.command, Date().addingTimeInterval(-1)) }
     }
 
-    /// Opens a page from a reply in Artifacts, full-size.
+    /// Opens something an AI made (a page, SVG, diagram or chart from a reply) in a tab beside the chat.
     func openArtifact(source: String) {
+        let source = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let match = artifacts.first(where: { $0.source == source }) {
+            open(.artifact(match.id), pinned: true)
+            chatPanelVisible = true
+            return
+        }
         pendingArtifactSource = source
-        show(.artifacts, toggle: false)
+        send(.requestArtifacts)
+    }
+
+    // MARK: Tabs
+
+    /// Brings a tab forward, opening it if needed. A tab opened unpinned replaces the preview tab, as a single click
+    /// in VS Code's explorer does; a pinned one stays until closed.
+    func open(_ tab: Selection, pinned: Bool = false) {
+        guard tab != .chat else { return revealChat() }
+        if let same = tabs.firstIndex(where: { Self.sameTab($0, tab) }) {
+            if tabs[same] != tab {
+                if previewTab == tabs[same] { previewTab = tab }
+                tabs[same] = tab
+            }
+            if pinned, previewTab == tab { previewTab = nil }
+        } else if !pinned, let preview = previewTab, let index = tabs.firstIndex(of: preview) {
+            tabs[index] = tab
+            previewTab = tab
+        } else {
+            let after = activeTab.flatMap { tabs.firstIndex(of: $0) }.map { $0 + 1 } ?? tabs.count
+            tabs.insert(tab, at: min(after, tabs.count))
+            previewTab = pinned ? nil : tab
+        }
+        activeTab = tab
+    }
+
+    /// The terminal and an artifact page that shows "the newest" are one tab each, whichever command or artifact
+    /// they show.
+    static func sameTab(_ a: Selection, _ b: Selection) -> Bool {
+        switch (a, b) {
+        case (.terminal, .terminal): true
+        case (.artifact(nil), .artifact), (.artifact, .artifact(nil)): true
+        default: a == b
+        }
+    }
+
+    /// Which part of each open task shows: its log, diff, checks, report or usage.
+    var taskTabs: [UUID: TaskTab] = [:]
+
+    func openTask(_ id: UUID, tab: TaskTab? = nil, pinned: Bool = true) {
+        if let tab { taskTabs[id] = tab }
+        open(.task(id), pinned: pinned)
+    }
+
+    func pin(_ tab: Selection) {
+        if previewTab == tab { previewTab = nil }
+    }
+
+    func closeTab(_ tab: Selection) {
+        guard let index = tabs.firstIndex(of: tab) else { return }
+        tabs.remove(at: index)
+        if previewTab == tab { previewTab = nil }
+        if activeTab == tab { activeTab = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)] }
+        if tabs.isEmpty { chatPanelVisible = true }
+    }
+
+    func closeOtherTabs(_ tab: Selection) {
+        tabs = tabs.filter { $0 == tab }
+        if previewTab != tab { previewTab = nil }
+        activeTab = tabs.first
+    }
+
+    func closeAllTabs() {
+        tabs = []
+        previewTab = nil
+        activeTab = nil
+        chatPanelVisible = true
+    }
+
+    /// Shows the chat: beside the tabs if any are open, else filling the window.
+    func revealChat() {
+        chatPanelVisible = true
+        composerFocusRequest += 1
+    }
+
+    // MARK: Files
+
+    var explorerOpen: Bool { sidebarVisible && activity == .explorer && hasRepository }
+
+    func refreshFiles() {
+        guard hasRepository else { return }
+        filesRequested = true
+        send(.listFiles)
+    }
+
+    /// Opens a file of the repository (`path` relative to its root), with `lines` picked if given.
+    func openFile(_ path: String, pinned: Bool = false, lines: ClosedRange<Int>? = nil) {
+        if let lines { fileSelection[path] = lines }
+        var folder = (path as NSString).deletingLastPathComponent
+        while !folder.isEmpty {
+            expandedFolders.insert(folder)
+            folder = (folder as NSString).deletingLastPathComponent
+        }
+        open(.file(path), pinned: pinned)
+    }
+
+    /// Puts lines of a file in the composer, with where they come from, so the next message can ask about them or
+    /// ask for a change to them.
+    func discuss(path: String, lines: ClosedRange<Int>?, code: String, change: Bool) {
+        let language = FileKind(path: path).fence
+        let place = lines.map { $0.count == 1 ? "line \($0.lowerBound)" : "lines \($0.lowerBound)–\($0.upperBound)" }
+        let header = "`\(path)`" + (place.map { " \($0)" } ?? "")
+        let lead = change ? "Change \(header): " : "About \(header): "
+        composerText = lead + "\n```\(language)\n\(code)\n```\n"
+        // Working from a preview tab keeps it, as editing does in VS Code.
+        if tabs.contains(.file(path)) { pin(.file(path)) }
+        revealChat()
     }
 
     /// The Add a Project sheet: open a repository, import from Claude Code and Codex (or an app's export), or
@@ -314,6 +462,7 @@ final class AppModel {
         activity = next
         sidebarVisible = true
         if next == .git { send(.refreshGit) }
+        if next == .explorer { refreshFiles() }
         if next == .terminal, !isTerminalSelection { selection = .terminal(terminals.last?.id) }
         if next == .artifacts {
             send(.requestArtifacts)
@@ -594,6 +743,22 @@ final class AppModel {
             terminalOutput = terminalOutput.filter { id, _ in terminals.contains { $0.id == id } }
             chatDelta = [:]
             receivedSnapshot = true
+            seenMessages = Set(s.chat.map(\.id))
+            if tabsRepository != s.status.repositoryPath {
+                // Another repository (or none): its files, terminal and reports leave with it.
+                tabsRepository = s.status.repositoryPath
+                files = nil
+                expandedFolders = []
+                fileSelection = [:]
+                taskTabs = [:]
+                for tab in tabs {
+                    switch tab {
+                    case .file, .terminal, .report, .timeline, .task: closeTab(tab)
+                    default: break
+                    }
+                }
+                if s.status.repositoryPath != nil, explorerOpen || filesRequested { refreshFiles() }
+            }
             if s.status.repositoryPath != nil { send(.refreshGit) } else { gitOverview = nil }
             validateSelection()
             updateDockBadge()
@@ -608,11 +773,14 @@ final class AppModel {
             if let i = chat.firstIndex(where: { $0.id == m.id }) { chat[i] = m } else { chat.append(m) }
             if m.role == .assistant, activity == .artifacts, m.text.contains("```") { send(.requestArtifacts) }
             if m.role == .assistant { chatDelta = [:] }
+            if m.role == .assistant, seenMessages.insert(m.id).inserted { openNewArtifacts(in: m) }
+            else { seenMessages.insert(m.id) }
         case .chatCleared:
             chat = []
             chatDelta = [:]
         case .chatReplaced(_, let messages):
             chat = messages
+            seenMessages.formUnion(messages.map(\.id))
         case .workspaceUpdated(let w):
             let known = Set(workspace.folders.map(\.id))
             workspace = w
@@ -622,6 +790,8 @@ final class AppModel {
             }
             validateSelection()
         case .gitOverview(let o):
+            // New or deleted files show up in the explorer when Platform comes back to the front or git changes.
+            if let o, Set(o.changes.map(\.path)) != Set(gitOverview?.changes.map(\.path) ?? []), files != nil { refreshFiles() }
             gitOverview = o
         case .gitActionFinished(_, let succeeded, let message):
             toast(message, isError: !succeeded)
@@ -646,6 +816,7 @@ final class AppModel {
             if !s.chatRunning && !s.plannerRunning { chatDelta = [:] }
             status = s
             if headChanged { if s.repositoryPath != nil { send(.refreshGit) } else { gitOverview = nil } }
+            if headChanged, s.repositoryPath != nil, files != nil || explorerOpen { refreshFiles() }
         case .agentEvent(_, let e):
             append(e, to: e.runID)
         case .verificationProgress(let taskID, let result):
@@ -702,7 +873,20 @@ final class AppModel {
             artifacts = list
             if let source = pendingArtifactSource {
                 pendingArtifactSource = nil
-                if let match = list.first(where: { $0.source == source }) { selection = .artifact(match.id) }
+                if let match = list.first(where: { $0.source == source }) {
+                    open(.artifact(match.id), pinned: true)
+                    chatPanelVisible = true
+                }
+            }
+        case .files(let listed):
+            guard listed.repositoryPath == status.repositoryPath else { break }
+            files = listed
+            let known = Set(listed.paths)
+            for tab in tabs {
+                if case .file(let path) = tab, !known.contains(path),
+                   !FileManager.default.fileExists(atPath: (listed.repositoryPath as NSString).appendingPathComponent(path)) {
+                    closeTab(tab)
+                }
             }
         case .terminalOutput(let id, let lines, let first, let replace):
             mergeOutput(id, lines: lines, first: first, replace: replace)
@@ -755,10 +939,35 @@ final class AppModel {
         NSApp?.dockTile.badgeLabel = attentionCount > 0 ? "\(attentionCount)" : nil
     }
 
+    /// Closes tabs whose task or project is gone, and points a terminal tab whose command was removed at the page for
+    /// starting one.
     private func validateSelection() {
-        if case .task(let id) = selection, ledger?.task(id) == nil { selection = .chat }
-        if case .project(let id) = selection, workspace.folder(id) == nil { selection = .chat }
-        if case .terminal(let id?) = selection, !terminals.contains(where: { $0.id == id }) { selection = .terminal(nil) }
+        for tab in tabs {
+            switch tab {
+            case .task(let id) where ledger?.task(id) == nil: closeTab(tab)
+            case .project(let id) where workspace.folder(id) == nil: closeTab(tab)
+            case .terminal(let id?) where !terminals.contains(where: { $0.id == id }):
+                if let index = tabs.firstIndex(of: tab) { tabs[index] = .terminal(nil) }
+                if activeTab == tab { activeTab = .terminal(nil) }
+                if previewTab == tab { previewTab = .terminal(nil) }
+            default: break
+            }
+        }
+    }
+
+    /// A page or SVG mockup in a new reply opens beside the chat, the way Claude and ChatGPT show what they made.
+    /// Diagrams and charts read well where they are, in the reply; they open when clicked.
+    private func openNewArtifacts(in message: ChatMessage) {
+        guard let thread = activeThread, Date().timeIntervalSince(message.timestamp) < 120 else { return }
+        let made: [Artifact] = ArtifactExtractor.extract(message, threadID: thread.id, threadTitle: thread.title)
+        guard !made.isEmpty else { return }
+        let ids = Set(made.map(\.id))
+        artifacts.removeAll { ids.contains($0.id) }
+        artifacts.insert(contentsOf: made, at: 0)
+        if let shown = made.first(where: { $0.kind == .page }) ?? made.first(where: { $0.kind == .svg }) {
+            open(.artifact(shown.id), pinned: true)
+            chatPanelVisible = true
+        }
     }
 
     private func postNotification(title: String, body: String) {
