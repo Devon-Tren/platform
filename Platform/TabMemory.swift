@@ -55,7 +55,7 @@ extension AppModel {
 
     func rememberTabs() {
         guard keepsTabs, !switchingTabs, let repository = tabsRepository else { return }
-        var entry: [String: Any] = ["tabs": tabs.compactMap(\.memory), "recent": recentFiles]
+        var entry: [String: Any] = ["tabs": tabs.compactMap(\.memory), "recent": recentFiles, "drafts": draftFiles]
         if let active = activeTab?.memory { entry["active"] = active }
         if let preview = previewTab?.memory { entry["preview"] = preview }
         UserDefaults.standard.set(entry, forKey: "tabs:" + repository)
@@ -64,13 +64,16 @@ extension AppModel {
     /// Brings back the tabs the repository had open, those that can still open.
     func restoreTabs(ledger: Ledger?) {
         recentFiles = []
+        draftFiles = []
         guard keepsTabs, let repository = tabsRepository,
               let entry = UserDefaults.standard.dictionary(forKey: "tabs:" + repository) else { return }
         let exists = { (path: String) in FileManager.default.fileExists(atPath: (repository as NSString).appendingPathComponent(path)) }
         recentFiles = ((entry["recent"] as? [String]) ?? []).filter(exists)
+        // Files you started and that haven't been made yet stay started.
+        draftFiles = ((entry["drafts"] as? [String]) ?? []).filter { !exists($0) }
         let saved = ((entry["tabs"] as? [String]) ?? []).compactMap(Selection.init(memory:)).filter { tab in
             switch tab {
-            case .file(let path): exists(path)
+            case .file(let path): exists(path) || draftFiles.contains(path)
             case .task(let id): ledger?.task(id) != nil
             case .timeline: ledger?.plans.isEmpty == false
             default: true

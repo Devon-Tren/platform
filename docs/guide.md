@@ -497,6 +497,12 @@ The window is laid out like a code editor:
 - **Explorer.** Every file git knows of, plus untracked ones it doesn't ignore (up to 25,000), with git colours:
   modified in blue with **M**, new in green with **U** (untracked) or **A** (added), conflicts marked **C**. A folder
   with changes inside gets a dot. Filter by name; right-click to ask about a file, copy its path or reveal it.
+- **New File** (⌥⌘N, the page-with-a-plus button, or right-click › New File in This Folder…). Type a name (folders with
+  `/`); the file shows in the tree marked **NEW** and opens in a tab that says it isn't made yet. Say in the chat bar at
+  the bottom what it should hold ("a date helper with format and parse, and tests"): the chat proposes it as a small
+  job, an AI writes it in its own worktree, the checks and the other AI's review run, and once you merge it the tab
+  shows the real file. Platform never writes the file itself. Right-click › **Discard New File** forgets one you no
+  longer want; started files are remembered with the repository's tabs.
 - **Search** (⇧⌘F). Searches the text of the same files as you type, with toggles for match case (**Aa**), whole word
   (**ab**) and regular expression (**.\***). Results are grouped by file, the match highlighted; a click opens the file at
   that line in the preview tab, a double click keeps it. Files git ignores and binary files aren't searched, and at most
@@ -508,6 +514,9 @@ The window is laid out like a code editor:
   ⌃⇥ / ⌃⇧⇥ move to the next and previous tab. Each repository remembers its tabs: switch away and back, or quit and
   reopen, and the files, tasks, report card and timeline you had open come back (a file that's gone or a task that's
   no longer in the ledger is left out).
+- **Chat bar under each file.** Type "in this file, …" (or a question) at the bottom of a file's tab and press ↩: it goes
+  to the chat beside the tabs with the file attached, and with the picked lines if you picked some (the chip shows
+  which; ✕ drops them). The AI answers there, and proposes a change as a small job you approve in one click.
 - **Files.** Read-only, coloured, with line numbers; long lines wrap under their own indentation. Click a line number
   (shift-click for a range) and use **Ask** or **Change…** to bring those lines into the chat. Platform doesn't edit
   files in the editor: the AIs change them in their own worktrees, and you merge what passes.
@@ -559,7 +568,14 @@ Platform displays them so it answers with visuals where they help:
 - **Pages** from ```` ```html ```` blocks: a card in the reply, and the page itself opens in a tab beside the chat
   (sandboxed, no network), as Claude and ChatGPT show artifacts. The AI says what it shows and asks what you would
   change; **Change…** on the tab puts that question in the chat it came from. Diagrams, charts and SVGs have **Open
-  beside chat** too, and everything an AI made stays under Artifacts (⌘5).
+  beside chat** too, and everything an AI made stays under Artifacts (⌘5). This works the same in a general chat with
+  no repository: talk through an app idea and the AI shows a mockup of it beside the chat.
+- **Mockups in a device**, like a simulator. A page that names a device (`<meta name="platform-device"
+  content="phone">`, or `tablet`, `desktop`, `browser`) opens inside an iPhone with its status bar, an iPad, a Mac
+  window or a browser window, laid out at the device's real size and scaled to fit the tab. The device button in the
+  tab's bar switches any page or SVG between them and back to filling the tab.
+- **Versions.** When the AI revises a page it made (the same title, in the same chat), the new version takes the old
+  one's place beside the chat, as a simulator reloads; **‹ 2 of 3 ›** in the tab's bar steps through the earlier ones.
 
 ## Why it isn't on the Mac App Store
 

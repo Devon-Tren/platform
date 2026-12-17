@@ -88,6 +88,8 @@ final class AppModel {
     /// What the AIs made in this workspace's chats, newest first (loaded when Artifacts opens).
     var artifacts: [Artifact] = []
     @ObservationIgnored private var pendingArtifactSource: String?
+    /// The device you picked for a page artifact, by chat and title, so every version of it keeps the choice.
+    var artifactDevices: [String: ArtifactDevice] = [:]
     /// The number of the first kept line of each command's output.
     @ObservationIgnored private var terminalOutputStart: [UUID: Int] = [:]
     /// Open the command just started once it shows up.
@@ -131,6 +133,14 @@ final class AppModel {
     @ObservationIgnored private(set) var tabsRepository: String?
     /// Lines picked in a file's gutter, by path: the first and last line, counted from 1.
     var fileSelection: [String: ClosedRange<Int>] = [:]
+    /// Files you started from the explorer that don't exist yet: their tab asks what they should hold, and an AI
+    /// writes them as a small job. A file leaves the list once it's in the working tree.
+    var draftFiles: [String] = [] { didSet { rememberTabs() } }
+    /// The explorer's New File field: the folder it starts in ("" for the root), or nil while it's closed.
+    var newFileFolder: String?
+    /// What's typed in each file's chat bar, by path, so it survives switching tabs.
+    var fileChatText: [String: String] = [:]
+    var fileChatFocusRequest = 0
     /// A line to bring into view in a file that may already be open (Go to Line).
     var lineRequest: LineRequest?
     /// Find in Files (⇧⌘F): what the search view asks for, what came back, and whether an answer is on its way.
@@ -318,7 +328,14 @@ final class AppModel {
     func openArtifact(source: String) {
         let source = source.trimmingCharacters(in: .whitespacesAndNewlines)
         if let match = artifacts.first(where: { $0.source == source }) {
-            open(.artifact(match.id), pinned: true)
+            // Another version already open switches to this one in its tab.
+            let siblings = Set(versions(of: match).map(\.id))
+            if !tabs.contains(.artifact(match.id)),
+               case .artifact(let open?) = tabs.first(where: { if case .artifact(let id?) = $0 { siblings.contains(id) } else { false } }) {
+                showVersion(match.id, replacing: open)
+            } else {
+                open(.artifact(match.id), pinned: true)
+            }
             chatPanelVisible = true
             return
         }
@@ -442,6 +459,74 @@ final class AppModel {
         if let lines { fileSelection[path] = lines }
         expandFolders(containing: path)
         open(.file(path), pinned: pinned)
+    }
+
+    /// Starts a file that doesn't exist yet (New File in the explorer): its tab opens with the chat bar at the
+    /// bottom, where you say what it should hold. Platform never writes it itself: an AI does, as a small job you
+    /// approve, checked and reviewed like any change. A path that's already a file just opens it.
+    @discardableResult
+    func startFile(_ typed: String) -> Bool {
+        guard let path = Self.repositoryPath(typed) else {
+            toast("A file name can't be empty, start with / or use .. to leave the repository.")
+            return false
+        }
+        if let root = status.repositoryPath {
+            var folder: ObjCBool = false
+            if FileManager.default.fileExists(atPath: (root as NSString).appendingPathComponent(path), isDirectory: &folder) {
+                if folder.boolValue { toast("“\(path)” is a folder. Add the file's name after it."); return false }
+                openFile(path, pinned: true)
+                return true
+            }
+        }
+        if !draftFiles.contains(path) { draftFiles.append(path) }
+        openFile(path, pinned: true)
+        fileChatFocusRequest += 1
+        return true
+    }
+
+    /// Opens the explorer with its New File field, in the folder of the file in front.
+    func newFile() {
+        guard hasRepository else { return }
+        show(.explorer, toggle: false)
+        if case .file(let path) = activeTab { newFileFolder = (path as NSString).deletingLastPathComponent } else { newFileFolder = "" }
+    }
+
+    /// Drops a started file that was never made, and its tab.
+    func discardDraft(_ path: String) {
+        draftFiles.removeAll { $0 == path }
+        fileChatText[path] = nil
+        if tabs.contains(.file(path)) { closeTab(.file(path)) }
+    }
+
+    /// A path typed for a new file, made relative to the repository: no leading "./", no "..", no empty parts.
+    static func repositoryPath(_ typed: String) -> String? {
+        var text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        while text.hasPrefix("./") { text.removeFirst(2) }
+        guard !text.isEmpty, !text.hasPrefix("/"), !text.hasPrefix("~"), !text.hasSuffix("/") else { return nil }
+        let parts = text.split(separator: "/", omittingEmptySubsequences: false)
+        guard !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }), parts.first != ".git" else { return nil }
+        return parts.joined(separator: "/")
+    }
+
+    /// Sends what's typed in a file's chat bar to the chat beside the tabs, with the file (and the lines picked in
+    /// it) attached. The AI answers a question there, or proposes the change as a small job you approve; a file you
+    /// started is always a request to write it.
+    func sendFileChat(path: String, code: String?) {
+        let text = (fileChatText[path] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !isBusy, receivedSnapshot else { return }
+        let message: String
+        if draftFiles.contains(path) {
+            message = "Create the new file `\(path)` (it doesn't exist yet): \(text)"
+        } else if let lines = fileSelection[path], let code, !code.isEmpty {
+            let place = lines.count == 1 ? "line \(lines.lowerBound)" : "lines \(lines.lowerBound)–\(lines.upperBound)"
+            message = "In `\(path)` \(place):\n```\(FileKind(path: path).fence)\n\(code)\n```\n\(text)"
+        } else {
+            message = "In `\(path)`: \(text)"
+        }
+        send(.sendMessage(text: message))
+        fileChatText[path] = nil
+        if tabs.contains(.file(path)) { pin(.file(path)) }
+        chatPanelVisible = true
     }
 
     /// Opens the explorer's folders down to `path`.
@@ -981,8 +1066,10 @@ final class AppModel {
             guard listed.repositoryPath == status.repositoryPath else { break }
             files = listed
             let known = Set(listed.paths)
+            // A file you started is made once it's listed: it shows like any other from then on.
+            if draftFiles.contains(where: known.contains) { draftFiles.removeAll(where: known.contains) }
             for tab in tabs {
-                if case .file(let path) = tab, !known.contains(path),
+                if case .file(let path) = tab, !known.contains(path), !draftFiles.contains(path),
                    !FileManager.default.fileExists(atPath: (listed.repositoryPath as NSString).appendingPathComponent(path)) {
                     closeTab(tab)
                 }
@@ -1056,7 +1143,9 @@ final class AppModel {
     }
 
     /// A page or SVG mockup in a new reply opens beside the chat, the way Claude and ChatGPT show what they made.
-    /// Diagrams and charts read well where they are, in the reply; they open when clicked.
+    /// A new version of one already open (the same chat and title) takes its place, as a simulator reloads, and the
+    /// earlier versions stay a click away. Diagrams and charts read well where they are, in the reply; they open
+    /// when clicked.
     private func openNewArtifacts(in message: ChatMessage) {
         guard let thread = activeThread, Date().timeIntervalSince(message.timestamp) < 120 else { return }
         let made: [Artifact] = ArtifactExtractor.extract(message, threadID: thread.id, threadTitle: thread.title)
@@ -1064,11 +1153,44 @@ final class AppModel {
         let ids = Set(made.map(\.id))
         artifacts.removeAll { ids.contains($0.id) }
         artifacts.insert(contentsOf: made, at: 0)
-        if let shown = made.first(where: { $0.kind == .page }) ?? made.first(where: { $0.kind == .svg }) {
-            open(.artifact(shown.id), pinned: true)
-            chatPanelVisible = true
+        guard let shown = made.first(where: { $0.kind == .page }) ?? made.first(where: { $0.kind == .svg }) else { return }
+        let earlier = tabs.first { tab in
+            guard case .artifact(let id?) = tab, id != shown.id, let open = artifacts.first(where: { $0.id == id }) else { return false }
+            return open.threadID == shown.threadID && open.title == shown.title && open.kind == shown.kind
         }
+        if case .artifact(let id?) = earlier {
+            showVersion(shown.id, replacing: id)
+        } else {
+            open(.artifact(shown.id), pinned: true)
+        }
+        chatPanelVisible = true
     }
+
+    /// Every version of a page or SVG the AIs sent in one chat under one title, oldest first.
+    func versions(of artifact: Artifact) -> [Artifact] {
+        artifacts.filter { $0.threadID == artifact.threadID && $0.title == artifact.title && $0.kind == artifact.kind }
+            .sorted { $0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt < $1.createdAt }
+    }
+
+    /// Shows another version of an artifact in the tab the current one is in.
+    func showVersion(_ id: String, replacing current: String) {
+        let old = Selection.artifact(current), new = Selection.artifact(id)
+        guard let index = tabs.firstIndex(of: old) else { return open(new, pinned: true) }
+        if tabs.contains(new) { closeTab(old); activeTab = new; return }
+        tabs[index] = new
+        if previewTab == old { previewTab = new }
+        if activeTab == old || activeTab == nil { activeTab = new }
+    }
+
+    func device(for artifact: Artifact) -> ArtifactDevice {
+        artifactDevices[Self.deviceKey(artifact)] ?? ArtifactDevice.hinted(in: artifact.source) ?? .fill
+    }
+
+    func setDevice(_ device: ArtifactDevice, for artifact: Artifact) {
+        artifactDevices[Self.deviceKey(artifact)] = device
+    }
+
+    private static func deviceKey(_ artifact: Artifact) -> String { artifact.threadID.uuidString + "|" + artifact.title }
 
     private func postNotification(title: String, body: String) {
         let content = UNMutableNotificationContent()

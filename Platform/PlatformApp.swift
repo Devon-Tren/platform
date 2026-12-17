@@ -64,6 +64,9 @@ struct PlatformApp: App {
                     model.newChat(in: model.activeThread?.folderID)
                 }
                 .keyboardShortcut("n")
+                Button("New File…") { model.newFile() }
+                    .keyboardShortcut("n", modifiers: [.command, .option])
+                    .disabled(!model.hasRepository)
                 Button("Open Repository…") { model.chooseRepository() }
                     .keyboardShortcut("o")
                 Button("Import Project…") { model.openImport() }

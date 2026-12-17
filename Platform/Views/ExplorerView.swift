@@ -16,7 +16,8 @@ struct FileTree {
     init(paths: [String] = []) {
         var folders: [String: Set<String>] = [:]
         var files: [String: [String]] = [:]
-        for path in paths {
+        var seen = Set<String>()
+        for path in paths where seen.insert(path).inserted {
             let parts = path.split(separator: "/").map(String.init)
             var parent = ""
             for (i, part) in parts.enumerated() {
@@ -60,6 +61,8 @@ struct ExplorerSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SideBarHeader(title: "Explorer") {
+                Button { model.newFileFolder = model.newFileFolder == nil ? "" : nil } label: { Image(systemName: "doc.badge.plus") }
+                    .buttonStyle(IconButtonStyle(size: 24)).help("New File… (⌥⌘N): name it, then tell the chat below it what it should hold")
                 Button { model.refreshFiles(); model.send(.refreshGit) } label: { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(IconButtonStyle(size: 24)).help("Refresh")
                 Button { model.expandedFolders = [] } label: { Image(systemName: "rectangle.compress.vertical") }
@@ -88,6 +91,9 @@ struct ExplorerSidebar: View {
             }
             .foregroundStyle(Palette.lavenderGray)
             .padding(.leading, 8).frame(height: 22)
+            if let folder = model.newFileFolder {
+                NewFileField(folder: folder).id(folder)
+            }
             if model.files == nil {
                 HStack(spacing: 8) { Spinner(size: 10); Text("Reading files…") }
                     .font(.system(size: 12)).foregroundStyle(Palette.textFaint).padding(.leading, 26).padding(.top, 6)
@@ -95,7 +101,8 @@ struct ExplorerSidebar: View {
                 list
             }
         }
-        .onChange(of: model.files, initial: true) { _, files in tree = FileTree(paths: files?.paths ?? []) }
+        .onChange(of: model.files, initial: true) { _, files in tree = FileTree(paths: (files?.paths ?? []) + model.draftFiles) }
+        .onChange(of: model.draftFiles) { _, drafts in tree = FileTree(paths: (model.files?.paths ?? []) + drafts) }
         .task { if model.files == nil { model.refreshFiles() } }
     }
 
@@ -111,7 +118,8 @@ struct ExplorerSidebar: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(rows, id: \.node.path) { row in
                     FileRow(node: row.node, depth: row.depth, code: changes[row.node.path],
-                            folderChanged: row.node.isFolder && changedFolders.contains(row.node.path), showsPath: !query.isEmpty)
+                            folderChanged: row.node.isFolder && changedFolders.contains(row.node.path), showsPath: !query.isEmpty,
+                            draft: !row.node.isFolder && model.draftFiles.contains(row.node.path))
                 }
                 if query.isEmpty, model.files?.truncated == true {
                     Text("Showing the first \(RepositoryFiles.limit.formatted()) files.").font(.system(size: 11))
@@ -146,6 +154,8 @@ private struct FileRow: View {
     let code: String?
     let folderChanged: Bool
     var showsPath = false
+    /// A file you started that hasn't been made yet.
+    var draft = false
     @State private var hovered = false
 
     var body: some View {
@@ -165,6 +175,7 @@ private struct FileRow: View {
                 .font(.system(size: 12.5))
                 .foregroundStyle(nameColor)
                 .strikethrough(code == "D", color: Palette.fail.opacity(0.7))
+                .italic(draft)
                 .lineLimit(1)
                 .layoutPriority(1)
             if showsPath {
@@ -174,7 +185,11 @@ private struct FileRow: View {
                 }
             }
             Spacer(minLength: 4)
-            if let code {
+            if draft {
+                Text("NEW").font(.system(size: 8.5, weight: .bold)).tracking(0.5).foregroundStyle(Palette.accent)
+                    .padding(.horizontal, 4).frame(height: 14)
+                    .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.accent.opacity(0.5), lineWidth: 1))
+            } else if let code {
                 Text(code == "?" ? "U" : code == "U" ? "C" : code)
                     .font(.system(size: 10.5, weight: .bold, design: .monospaced)).foregroundStyle(markColor)
                     .frame(width: 12)
@@ -211,10 +226,17 @@ private struct FileRow: View {
         }
         .simultaneousGesture(TapGesture(count: 2).onEnded { if !node.isFolder { model.openFile(node.path, pinned: true) } })
         .contextMenu {
-            if !node.isFolder {
+            if draft {
+                Button("Discard New File") { model.discardDraft(node.path) }
+                Divider()
+            } else if !node.isFolder {
                 Button("Open") { model.openFile(node.path, pinned: true) }
                 Button("Ask About This File") { askAbout() }
             }
+            Button(node.isFolder ? "New File in This Folder…" : "New File Next to This…") {
+                model.newFileFolder = node.isFolder ? node.path : (node.path as NSString).deletingLastPathComponent
+            }
+            Divider()
             Button("Copy Path") { copy(node.path) }
             if let root = model.status.repositoryPath {
                 Button("Reveal in Finder") {
@@ -222,11 +244,12 @@ private struct FileRow: View {
                 }
             }
         }
-        .help(node.path + (code.map { " · " + label($0) } ?? ""))
+        .help(node.path + (draft ? " · New: not made yet. Say what it should hold in its tab." : code.map { " · " + label($0) } ?? ""))
     }
 
     private var nameColor: Color {
-        switch code {
+        if draft { return Palette.accentBright }
+        return switch code {
         case "A", "?": Palette.pass
         case "D": Palette.fail.opacity(0.8)
         case "U": Palette.warn
@@ -258,5 +281,51 @@ private struct FileRow: View {
     private func askAbout() {
         model.composerText = "About `\(node.path)`: "
         model.revealChat()
+    }
+}
+
+/// The explorer's New File field, as VS Code puts one in the tree: type a name (folders with /), ↩ starts the file and
+/// opens its tab, esc closes it.
+private struct NewFileField: View {
+    @Environment(AppModel.self) private var model
+    let folder: String
+    @State private var name = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(folder.isEmpty ? "New file at the top of the repository" : "New file in \(folder)/")
+                .font(.system(size: 10.5)).foregroundStyle(Palette.lavenderGray).lineLimit(1).truncationMode(.head)
+                .padding(.leading, 2)
+            field
+        }
+        .padding(.horizontal, 10).padding(.vertical, 4)
+        .onAppear { DispatchQueue.main.async { focused = true } }
+        .onChange(of: focused) { _, now in
+            // Clicking away with nothing typed closes it, as in VS Code.
+            if !now, name.trimmingCharacters(in: .whitespaces).isEmpty { close() }
+        }
+    }
+
+    private var field: some View {
+        HStack(spacing: 6) {
+            FileIcon(path: name.isEmpty ? "file.txt" : name, size: 12)
+            TextField("name.ext  (folders with /)", text: $name)
+                .textFieldStyle(.plain).font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.text)
+                .focused($focused)
+                .onSubmit {
+                    guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { return close() }
+                    if model.startFile(folder.isEmpty ? name : folder + "/" + name) { close() }
+                }
+                .onExitCommand { close() }
+        }
+        .padding(.horizontal, 8).frame(height: 26)
+        .background(Palette.base, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Palette.accent.opacity(0.7), lineWidth: 1))
+    }
+
+    private func close() {
+        model.newFileFolder = nil
+        name = ""
     }
 }

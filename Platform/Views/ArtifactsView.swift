@@ -150,7 +150,10 @@ struct ArtifactView: View {
         HStack(spacing: 10) {
             Image(systemName: artifact.kind.icon).font(.system(size: 13)).foregroundStyle(Palette.accent)
             VStack(alignment: .leading, spacing: 1) {
-                Text(artifact.title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Palette.text)
+                HStack(spacing: 8) {
+                    Text(artifact.title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Palette.text)
+                    versions(artifact)
+                }
                 HStack(spacing: 4) {
                     Text("\(artifact.kind.label) · \(artifact.provider?.displayName ?? "an AI") · \(Format.ago(artifact.createdAt)) ·")
                         .foregroundStyle(Palette.textFaint)
@@ -171,6 +174,9 @@ struct ArtifactView: View {
                     .buttonStyle(HeaderChipStyle(tint: Palette.accent))
                     .help("Say what to change in the chat it came from")
                     .padding(.trailing, 4)
+                if artifact.kind == .page || artifact.kind == .svg {
+                    DevicePicker(device: Binding(get: { model.device(for: artifact) }, set: { model.setDevice($0, for: artifact) }))
+                }
                 Button { showSource.toggle() } label: {
                     Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 11.5))
                         .foregroundStyle(showSource ? Palette.accentBright : Palette.lavenderGray)
@@ -193,8 +199,34 @@ struct ArtifactView: View {
         .overlay(alignment: .bottom) { Rectangle().fill(Palette.hairline).frame(height: 1) }
     }
 
+    /// "‹ 2 of 3 ›" when the AI has revised it: each version it sent with the same title, oldest first.
+    @ViewBuilder private func versions(_ artifact: Artifact) -> some View {
+        let all = model.versions(of: artifact)
+        if all.count > 1, let index = all.firstIndex(where: { $0.id == artifact.id }) {
+            HStack(spacing: 2) {
+                Button { model.showVersion(all[index - 1].id, replacing: artifact.id) } label: { Image(systemName: "chevron.left") }
+                    .disabled(index == 0).help("The version before")
+                Text("\(index + 1) of \(all.count)").monospacedDigit()
+                Button { model.showVersion(all[index + 1].id, replacing: artifact.id) } label: { Image(systemName: "chevron.right") }
+                    .disabled(index == all.count - 1).help("The version after")
+            }
+            .buttonStyle(.plain)
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundStyle(Palette.lavenderGray)
+            .padding(.horizontal, 6).frame(height: 18)
+            .background(Palette.card, in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
+            .fixedSize()
+        }
+    }
+
     @ViewBuilder private func content(_ artifact: Artifact) -> some View {
+        let device = model.device(for: artifact)
         switch artifact.kind {
+        case .page where device != .fill:
+            DevicePreview(device: device, html: artifact.source, title: artifact.title).id(device)
+        case .svg where device != .fill:
+            DevicePreview(device: device, html: SandboxedPage.wrapSVG(artifact.source), title: artifact.title).id(device)
         case .page:
             SandboxedPage(html: artifact.source)
         case .svg:
@@ -237,6 +269,10 @@ struct ArtifactView: View {
 /// Content-Security-Policy allows only what is inline, and navigation away is refused (links open in your browser).
 struct SandboxedPage: NSViewRepresentable {
     let html: String
+    /// Below 1 the page is drawn smaller but lays out at its full size, as in a device frame.
+    var zoom: CGFloat = 1
+    /// Told the colour at the top of the page once it has loaded, for a device's status bar.
+    var onTopColor: (@MainActor (NSColor) -> Void)? = nil
 
     static let policy = #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'">"#
 
@@ -270,12 +306,16 @@ struct SandboxedPage: NSViewRepresentable {
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.setValue(false, forKey: "drawsBackground")
+        view.pageZoom = zoom
+        context.coordinator.onTopColor = onTopColor
         context.coordinator.loaded = html
         view.loadHTMLString(Self.locked(html), baseURL: nil)
         return view
     }
 
     func updateNSView(_ view: WKWebView, context: Context) {
+        if view.pageZoom != zoom { view.pageZoom = zoom }
+        context.coordinator.onTopColor = onTopColor
         guard context.coordinator.loaded != html else { return }
         context.coordinator.loaded = html
         view.loadHTMLString(Self.locked(html), baseURL: nil)
@@ -283,6 +323,30 @@ struct SandboxedPage: NSViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         var loaded: String?
+        var onTopColor: (@MainActor (NSColor) -> Void)?
+
+        /// The first background colour found at the top middle of the page, walking up from what's drawn there;
+        /// white when the page sets none, as a browser shows it.
+        static let topColorScript = """
+        (function(){function bg(e){var c=getComputedStyle(e).backgroundColor;return c&&c!=='transparent'&&!/rgba\\(.*,\\s*0\\)$/.test(c)?c:null}
+        var e=document.elementFromPoint(Math.max(1,innerWidth/2),2),c=null;while(e&&!c){c=bg(e);e=e.parentElement}
+        return c||(document.body&&bg(document.body))||bg(document.documentElement)||'rgb(255, 255, 255)'})()
+        """
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard onTopColor != nil else { return }
+            webView.evaluateJavaScript(Self.topColorScript) { [weak self] value, _ in
+                guard let text = value as? String, let color = Self.color(css: text) else { return }
+                MainActor.assumeIsolated { self?.onTopColor?(color) }
+            }
+        }
+
+        /// "rgb(12, 34, 56)" or "rgba(12, 34, 56, 0.5)".
+        static func color(css: String) -> NSColor? {
+            let numbers = css.split(whereSeparator: { !"0123456789.".contains($0) }).compactMap { Double($0) }
+            guard numbers.count >= 3 else { return nil }
+            return NSColor(srgbRed: numbers[0] / 255, green: numbers[1] / 255, blue: numbers[2] / 255, alpha: 1)
+        }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {

@@ -301,6 +301,50 @@ import PlatformEngine
                 ("12-rich-d", { scrollMain(to: 0.24) }),
                 ("12-rich-e", { scrollMain(to: 0.36) }),
                 ("12-rich-f", { scrollMain(to: 0.48) }),
+                // New File: the explorer's field, then the started file's tab with the chat bar at the bottom.
+                ("22-new-file", {
+                    model.closeAllTabs()
+                    model.show(.explorer, toggle: false)
+                    model.expandedFolders = ["Platform", "Platform/Views"]
+                    model.newFileFolder = "Platform/Views"
+                }),
+                ("22b-new-file-tab", {
+                    model.newFileFolder = nil
+                    model.chat = []
+                    model.startFile("Platform/Views/OnboardingView.swift")
+                    model.fileChatText["Platform/Views/OnboardingView.swift"] = "A first-run screen: pick a repository, check the agent CLIs are signed in, then start a chat"
+                }),
+                ("22c-file-chat", {
+                    model.openFile("Platform/Views/ChatView.swift", pinned: true, lines: 9...10)
+                    model.fileChatText["Platform/Views/ChatView.swift"] = "in this file, let the column grow to 900 on wide windows"
+                }),
+                // A mockup in a general chat, shown in a phone beside it like a simulator; then a Mac window, and a
+                // revised version in place of the first.
+                ("23-general", {
+                    model.closeAllTabs()
+                    model.draftFiles = []
+                    model.generalChat = true
+                    model.send(.closeRepository)
+                }),
+                ("23b-phone-mockup", {
+                    let reply = ChatMessage(role: .assistant, text: samplePhone(revised: false), provider: .claude)
+                    model.chat = [ChatMessage(role: .user, text: "I want a travel app that plans each day around the weather. What would the home screen look like?"), reply]
+                    model.artifacts = ArtifactExtractor.extract(reply, threadID: travelThread, threadTitle: "Travel app")
+                    if let page = model.artifacts.first { model.openArtifact(source: page.source) }
+                }),
+                ("23c-mac-mockup", {
+                    if let page = model.artifacts.first { model.setDevice(.browser, for: page) }
+                }),
+                ("23d-revised", {
+                    if let page = model.artifacts.first { model.setDevice(.phone, for: page) }
+                    let first = model.artifacts
+                    let reply = ChatMessage(role: .assistant, text: samplePhone(revised: true), provider: .claude)
+                    model.chat.append(ChatMessage(role: .user, text: "Put the weather first and make the plan a timeline"))
+                    model.chat.append(reply)
+                    let next = ArtifactExtractor.extract(reply, threadID: travelThread, threadTitle: "Travel app")
+                    model.artifacts = next + first
+                    if let old = first.first, let new = next.first { model.showVersion(new.id, replacing: old.id) }
+                }),
             ]
             // A live run against real AIs (uses quota): a question that needs a command, approved here.
             if let question = ProcessInfo.processInfo.environment["PLATFORM_SNAPSHOT_LIVE"] {
@@ -427,6 +471,44 @@ import PlatformEngine
             ChatMessage(role: .assistant, text: "`main.swift` reads the name from the first argument and `shout()` already exists in `Greeting.swift`, so this is one small change: parse `--loud`, route the greeting through `shout()`, and add a test.\n\nNext I'd add `--quiet` the same way, if you want it.",
                         timestamp: approved.addingTimeInterval(-40), provider: .claude),
         ]
+    }
+
+    /// One chat for the mockup scenes, so the revised page is a second version of the first.
+    static let travelThread = UUID()
+
+    /// A phone mockup as an AI would send it, with the device named in its head.
+    static func samplePhone(revised: Bool) -> String {
+        let weather = #"<div class="wx"><div><b>18°</b><span>Lisbon · light rain until 11</span></div><i>☂︎</i></div>"#
+        let plan = revised
+            ? #"<ol class="line"><li><time>9:00</time><b>Café, Alfama</b><span>indoors while it rains</span></li><li><time>11:30</time><b>Tram 28</b><span>dry from 11</span></li><li><time>14:00</time><b>Belém</b><span>sun, 21°</span></li></ol>"#
+            : #"<div class="card"><b>Tram 28</b><span>11:30 · dry from 11</span></div><div class="card"><b>Café, Alfama</b><span>9:00 · indoors</span></div><div class="card"><b>Belém</b><span>14:00 · sun, 21°</span></div>"#
+        return """
+        The home screen: today's plan, built around the forecast\(revised ? ", now weather first with the plan as a timeline" : "").
+
+        ```html
+        <!doctype html>
+        <html><head><meta charset="utf-8"><meta name="platform-device" content="phone"><title>Travel app home</title>
+        <style>
+        body{margin:0;background:#F4F1EC;font-family:-apple-system,sans-serif;color:#1d1b20}
+        header{padding:12px 20px 8px}h1{font-size:30px;margin:0}p.sub{margin:2px 0 0;color:#6b6670}
+        .wx{margin:12px 16px;padding:16px 18px;border-radius:18px;background:#2B2F45;color:#fff;display:flex;justify-content:space-between;align-items:center}
+        .wx b{font-size:34px;display:block}.wx span{opacity:.8;font-size:14px}.wx i{font-style:normal;font-size:34px}
+        h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#8a8490;margin:18px 20px 6px}
+        .card{margin:8px 16px;padding:14px 16px;border-radius:14px;background:#fff;display:flex;flex-direction:column}
+        .card span,.line span{color:#6b6670;font-size:14px}
+        ol.line{list-style:none;margin:6px 16px;padding:0 0 0 18px;border-left:2px solid #c9c2d6}
+        ol.line li{margin:0 0 16px;display:flex;flex-direction:column}ol.line time{font-size:12px;color:#7d6fa0;font-weight:600}
+        nav{position:fixed;bottom:0;left:0;right:0;height:80px;background:#fff;display:flex;justify-content:space-around;padding-top:12px;color:#8a8490;font-size:12px}
+        nav .on{color:#5b4b8a;font-weight:600}
+        </style></head><body>
+        <header><h1>Today</h1><p class="sub">Day 3 of 6 · Lisbon</p></header>
+        \(revised ? weather + "<h2>Plan</h2>" + plan : "<h2>Plan</h2>" + plan + weather)
+        <nav><span class="on">Today</span><span>Trip</span><span>Map</span><span>Saved</span></nav>
+        </body></html>
+        ```
+
+        What would you change: the order, or how much each stop says?
+        """
     }
 
     static let samplePage = #"""

@@ -3,8 +3,9 @@ import SwiftUI
 import PlatformKit
 
 /// A file of the repository in a tab: coloured, with line numbers. Click a line number (shift-click for a range) to
-/// pick lines, then ask about them or ask for a change from the chat beside it. Platform doesn't edit files here: the
-/// AIs do, in their own worktrees, and you merge what passes.
+/// pick lines, then ask about them or ask for a change from the chat bar at the bottom or the chat beside it. Platform
+/// doesn't edit files here: the AIs do, in their own worktrees, and you merge what passes. A file you started from the
+/// explorer (New File) shows what it will be until an AI has made it.
 struct FileView: View {
     @Environment(AppModel.self) private var model
     let path: String
@@ -18,6 +19,8 @@ struct FileView: View {
         case tooLarge(Int)
         case missing
         case unreadable(String)
+
+        var isText: Bool { if case .text = self { true } else { false } }
     }
 
     nonisolated static let limit = 2_000_000
@@ -32,11 +35,15 @@ struct FileView: View {
         return "\(model.status.currentHead ?? "")|\(code)|\(model.gitOverview?.changes.count ?? 0)"
     }
 
+    private var isDraft: Bool { model.draftFiles.contains(path) }
+
     var body: some View {
         VStack(spacing: 0) {
             Breadcrumbs(path: path, loaded: loaded)
             Group {
                 switch loaded {
+                case .missing where isDraft:
+                    DraftNotice(path: path)
                 case nil:
                     Spinner(size: 18).frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .text:
@@ -59,8 +66,19 @@ struct FileView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if isDraft || loaded.map(\.isText) == true {
+                FileChatBar(path: path, code: pickedCode)
+            }
         }
-        .task(id: reloadKey) { await load() }
+        .task(id: reloadKey + (isDraft ? "|draft" : "")) { await load() }
+    }
+
+    /// The lines picked in the gutter, to send with what's typed in the chat bar.
+    private var pickedCode: String? {
+        guard let range = model.fileSelection[path], !lines.isEmpty else { return nil }
+        let low = max(1, range.lowerBound), high = min(lines.count, range.upperBound)
+        guard low <= high else { return nil }
+        return lines[(low - 1)...(high - 1)].map { String($0.characters) }.joined(separator: "\n")
     }
 
     private func notice(_ symbol: String, _ title: String, _ detail: String) -> some View {
@@ -107,6 +125,8 @@ struct FileView: View {
         case .text(let text, let colored):
             loaded = .text(text)
             lines = colored
+            // A file you started is here now (merged, or made some other way).
+            if isDraft { model.draftFiles.removeAll { $0 == path } }
         case .image(let data, let size):
             loaded = NSImage(data: data).map(Loaded.image) ?? .binary(size)
             lines = []
@@ -139,7 +159,12 @@ private struct Breadcrumbs: View {
             HStack(spacing: 5) {
                 FileIcon(path: path, size: 11.5)
                 Text(parts.last ?? path).foregroundStyle(Palette.text).truncationMode(.middle)
-                if let change {
+                if model.draftFiles.contains(path) {
+                    Text("NEW").font(.system(size: 9, weight: .bold)).tracking(0.5).foregroundStyle(Palette.accent)
+                        .padding(.horizontal, 4).frame(height: 15)
+                        .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.accent.opacity(0.5), lineWidth: 1))
+                        .help("Not made yet: an AI writes it when you approve the job the chat proposes")
+                } else if let change {
                     let added = change.code == "?" || change.code == "A"
                     Text(change.code == "?" ? "U" : change.code)
                         .font(.system(size: 10.5, weight: .bold, design: .monospaced))
@@ -321,5 +346,127 @@ private struct PickBar: View {
         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Palette.accent.opacity(0.45), lineWidth: 1))
         .shadow(color: .black.opacity(0.55), radius: 16, y: 6)
         .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+}
+
+// MARK: - A file not made yet
+
+/// The tab of a file you started: what happens next, above the chat bar where you say what it should hold.
+private struct DraftNotice: View {
+    @Environment(AppModel.self) private var model
+    let path: String
+
+    var body: some View {
+        VStack(spacing: 12) {
+            FileIcon(path: path, size: 30)
+            Text((path as NSString).lastPathComponent).font(.system(size: 16, weight: .semibold, design: .monospaced))
+                .foregroundStyle(Palette.text)
+            Text("A new file, not made yet")
+                .font(.system(size: 12.5)).foregroundStyle(Palette.accent)
+            VStack(alignment: .leading, spacing: 7) {
+                step("1", "Say below what it should hold, or what it's for.")
+                step("2", "The chat proposes it as a small job; approve it with one click.")
+                step("3", "An AI writes it in its own worktree, the checks run and another AI reviews it.")
+                step("4", "Merge it, and it opens here.")
+            }
+            .padding(.top, 6)
+            Button("Discard") { model.discardDraft(path) }
+                .buttonStyle(.ghost).padding(.top, 4)
+                .help("Forget this file")
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func step(_ number: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 9) {
+            Text(number).font(.system(size: 10.5, weight: .bold, design: .monospaced)).foregroundStyle(Palette.accent)
+                .frame(width: 18, height: 18)
+                .overlay(Circle().strokeBorder(Palette.accent.opacity(0.45), lineWidth: 1))
+            Text(text).font(.system(size: 12.5)).foregroundStyle(Palette.textMuted)
+        }
+    }
+}
+
+// MARK: - Chat bar
+
+/// The chat at the bottom of a file: "in this file, do …" or "make this file for …". What you type goes to the chat
+/// beside the tabs with the file (and any picked lines) attached; the AI answers there, and proposes a change as a
+/// small job you approve in one click.
+struct FileChatBar: View {
+    @Environment(AppModel.self) private var model
+    let path: String
+    let code: String?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let draft = model.draftFiles.contains(path)
+        let name = (path as NSString).lastPathComponent
+        let picked = model.fileSelection[path]
+        let text = Binding(get: { model.fileChatText[path] ?? "" }, set: { model.fileChatText[path] = $0 })
+        let canSend = !(model.fileChatText[path] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !model.isBusy && model.receivedSnapshot
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkle").font(.system(size: 10.5)).foregroundStyle(Palette.accent)
+                Text(draft ? "Make \(name)" : "Chat about \(name)")
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.lavenderGray)
+                if let picked, !draft {
+                    HStack(spacing: 4) {
+                        Text(picked.count == 1 ? "line \(picked.lowerBound)" : "lines \(picked.lowerBound)–\(picked.upperBound)")
+                            .monospacedDigit()
+                        Button { model.fileSelection[path] = nil } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
+                            .buttonStyle(.plain).help("Send without the picked lines")
+                    }
+                    .font(.system(size: 10.5, weight: .medium)).foregroundStyle(Palette.accentBright)
+                    .padding(.horizontal, 6).frame(height: 17)
+                    .background(Palette.accentWash, in: Capsule())
+                }
+                Spacer(minLength: 0)
+                Text(model.isBusy ? "the chat is answering…" : "↩ send · ⇧↩ new line · answers in the chat beside")
+                    .font(.system(size: 10.5)).foregroundStyle(Palette.textFaint).lineLimit(1)
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField(placeholder(draft: draft, name: name, picked: picked), text: text, axis: .vertical)
+                    .textFieldStyle(.plain).font(.system(size: 12.5)).foregroundStyle(Palette.text)
+                    .lineLimit(1...6)
+                    .focused($focused)
+                    .onKeyPress(.return, phases: .down) { press in
+                        if press.modifiers.contains(.shift) || press.modifiers.contains(.option) {
+                            model.fileChatText[path, default: ""] += "\n"
+                            return .handled
+                        }
+                        model.sendFileChat(path: path, code: code)
+                        return .handled
+                    }
+                    .onExitCommand { focused = false }
+                Button { model.sendFileChat(path: path, code: code) } label: {
+                    Image(systemName: "arrow.up").font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(canSend ? Palette.onAccent : Palette.textFaint)
+                        .frame(width: 24, height: 24)
+                        .background(canSend ? Palette.accent : Palette.card, in: Circle())
+                }
+                .buttonStyle(.plain).disabled(!canSend)
+                .help(draft ? "Ask the chat to make this file" : "Send to the chat beside the tabs")
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(Palette.base, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(focused ? Palette.accent.opacity(0.75) : Palette.edge, lineWidth: 1))
+        }
+        .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 10)
+        .background(Palette.chrome)
+        .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+        .onChange(of: model.fileChatFocusRequest) { _, _ in if model.activeTab == .file(path) { focused = true } }
+        .onAppear { if draft { DispatchQueue.main.async { focused = true } } }
+    }
+
+    private func placeholder(draft: Bool, name: String, picked: ClosedRange<Int>?) -> String {
+        if draft { return "What should \(name) hold? e.g. “a date helper with format and parse, and tests”" }
+        if let picked {
+            return picked.count == 1 ? "Ask about line \(picked.lowerBound), or say what to change in it…"
+                                     : "Ask about these lines, or say what to change in them…"
+        }
+        return "Ask about \(name), or tell it what to change: “in this file, …”"
     }
 }

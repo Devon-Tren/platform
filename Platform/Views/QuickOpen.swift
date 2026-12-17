@@ -174,6 +174,7 @@ extension AppModel {
         }
 
         add("repo.open", "File: Open Repository…", keys: "⌘ O", icon: "folder") { [weak self] in self?.chooseRepository() }
+        add("file.new", "File: New File…", keys: "⌥ ⌘ N", icon: "doc.badge.plus", when: hasRepository) { [weak self] in self?.newFile() }
         add("repo.import", "File: Import Project…", keys: "⇧ ⌘ I", icon: "square.and.arrow.down.on.square") { [weak self] in
             self?.openImport()
         }

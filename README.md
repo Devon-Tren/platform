@@ -67,8 +67,12 @@ line; ⌘W, ⇧⌘T and ⌃⇥ close, reopen and switch tabs. Each repository re
 - **Small steps, not one giant change.** A small request comes back as a one-task job you approve in a click. Its card
   stays in the chat and shows the work live: who is on it, the checks, the other AI's review, the diff and screenshots,
   then **Merge**. Bigger work starts with its first visible step, and the AI says what it would do next.
+- **Start a file, then say what it's for.** **New File** in the explorer opens a tab for a file that doesn't exist yet;
+  the chat bar at the bottom of every file takes "in this file, …" or "make this file for …", and the change comes
+  back as a small job.
 - **Artifacts beside the chat.** A page, diagram or chart an AI makes opens in a tab next to the conversation, and the
-  AI asks what you would change.
+  AI asks what you would change. Mockups of an app show inside an iPhone, iPad, Mac window or browser, like a
+  simulator, in any chat (a general chat too), and a revised version replaces the old one in place.
 
 ## How a plan runs
 
