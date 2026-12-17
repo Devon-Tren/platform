@@ -90,6 +90,8 @@ public enum EngineCommand: Codable, Sendable {
     case requestArtifacts
     /// Replies with `files`: the repository's files git doesn't ignore, for the explorer. Mac only.
     case listFiles
+    /// Replies with `fileSearch`: the lines of the repository's files that match (Find in Files). Mac only.
+    case searchFiles(FileSearchQuery)
 
     public var isRemoteAllowed: Bool {
         switch self {
@@ -103,7 +105,7 @@ public enum EngineCommand: Codable, Sendable {
              .addContextFiles, .removeContextFile, .refreshGit, .runGit, .scanImports, .importProject, .resyncImport,
              .scanChatExport, .importChatExport, .loadGitHub, .connectGitHub, .cancelGitHubSignIn, .cloneGitHubRepository,
              .runTerminal, .stopTerminal, .restartTerminal, .removeTerminal, .requestTerminalOutput, .checkURL,
-             .answerCommandRequest, .requestArtifacts, .listFiles:
+             .answerCommandRequest, .requestArtifacts, .listFiles, .searchFiles:
             false
         }
     }
@@ -229,6 +231,8 @@ public enum EngineEvent: Codable, Sendable {
     case terminalOutput(id: UUID, lines: [String], firstLine: Int, replace: Bool)
     /// The repository's files, answering `listFiles`.
     case files(RepositoryFiles)
+    /// The lines that match, answering `searchFiles`.
+    case fileSearch(FileSearchResults)
 }
 
 /// The files of the open repository that git doesn't ignore (tracked, and untracked but not ignored), relative to its
@@ -245,6 +249,59 @@ public struct RepositoryFiles: Codable, Sendable, Hashable {
         self.repositoryPath = repositoryPath
         self.paths = paths
         self.truncated = truncated
+    }
+}
+
+/// Find in Files: what to look for in the open repository's files (those git doesn't ignore, text only).
+public struct FileSearchQuery: Codable, Sendable, Hashable {
+    public var text: String
+    public var matchCase: Bool
+    public var wholeWord: Bool
+    /// `text` is an extended regular expression rather than literal text.
+    public var regex: Bool
+
+    public init(text: String, matchCase: Bool = false, wholeWord: Bool = false, regex: Bool = false) {
+        self.text = text
+        self.matchCase = matchCase
+        self.wholeWord = wholeWord
+        self.regex = regex
+    }
+}
+
+/// The lines that matched a `FileSearchQuery`, in file order. Only the Mac's search view asks; a phone never gets them.
+public struct FileSearchResults: Codable, Sendable, Hashable {
+    public struct Hit: Codable, Sendable, Hashable {
+        public var path: String
+        /// Counted from 1.
+        public var line: Int
+        /// The line, cut to about `FileSearchResults.lineLength` characters around the match.
+        public var text: String
+
+        public init(path: String, line: Int, text: String) {
+            self.path = path
+            self.line = line
+            self.text = text
+        }
+    }
+
+    public var repositoryPath: String
+    public var query: FileSearchQuery
+    public var hits: [Hit]
+    /// More matches than `limit` (or than `perFile` in a file): only the first ones are listed.
+    public var truncated: Bool
+    /// Why the search couldn't run, such as a regular expression git can't read.
+    public var problem: String?
+
+    public static let limit = 2_000
+    public static let perFile = 50
+    public static let lineLength = 240
+
+    public init(repositoryPath: String, query: FileSearchQuery, hits: [Hit], truncated: Bool, problem: String? = nil) {
+        self.repositoryPath = repositoryPath
+        self.query = query
+        self.hits = hits
+        self.truncated = truncated
+        self.problem = problem
     }
 }
 

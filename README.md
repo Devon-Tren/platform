@@ -58,7 +58,9 @@ Then choose who does what, or let Platform choose:
 ## An editor with the team beside it
 
 Platform looks and works like a code editor: an explorer with your files and their git status, tabs (a single click
-previews, a double click keeps the tab), and the chat docked beside whatever is open.
+previews, a double click keeps the tab), and the chat docked beside whatever is open. The keys you know from VS Code
+work: ⌘P goes to a file, chat or task; ⇧⌘P lists every command; ⇧⌘F searches the repository's files; ⌃G goes to a
+line; ⌘W, ⇧⌘T and ⌃⇥ close, reopen and switch tabs. Each repository reopens with the tabs you left it with.
 
 - **Point at code.** Click a line number (shift-click for a range), then **Ask** or **Change…**: the lines go into the
   chat with their path.

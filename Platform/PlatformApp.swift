@@ -42,6 +42,11 @@ struct PlatformApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel()
 
+    /// ⌘W closes a tab only while the main window is in front and has one.
+    private var closesTab: Bool {
+        model.activeTab != nil && (NSApp.keyWindow?.identifier?.rawValue.hasPrefix("main") ?? true)
+    }
+
     var body: some Scene {
         // One main window: `openWindow(id: "main")` brings it back instead of making a second one.
         Window("Platform", id: "main") {
@@ -65,7 +70,20 @@ struct PlatformApp: App {
                     .keyboardShortcut("i", modifiers: [.command, .shift])
                 Button("Clone from GitHub…") { model.openImport(.gitHub) }
             }
+            // ⌘W closes the tab in front, as in VS Code; with no tab (or in another window) it closes the window.
+            CommandGroup(replacing: .saveItem) {
+                Button(closesTab ? "Close Tab" : "Close Window") {
+                    if closesTab, let tab = model.activeTab { model.closeTab(tab) } else { NSApp.keyWindow?.performClose(nil) }
+                }
+                .keyboardShortcut("w")
+                Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
+                    .keyboardShortcut("w", modifiers: [.command, .shift])
+            }
+            CommandGroup(replacing: .printItem) {}
             CommandGroup(replacing: .sidebar) {
+                Button("Command Palette…") { model.quickOpen = QuickOpenRequest(text: ">") }
+                    .keyboardShortcut("p", modifiers: [.command, .shift])
+                Divider()
                 Button(model.sidebarVisible ? "Hide Side Bar" : "Show Side Bar") { model.sidebarVisible.toggle() }
                     .keyboardShortcut("b")
                 Divider()
@@ -74,18 +92,34 @@ struct PlatformApp: App {
                 }
                 .keyboardShortcut("b", modifiers: [.command, .option])
                 .disabled(model.tabs.isEmpty)
-                Button("Close Tab") { if let tab = model.activeTab { model.closeTab(tab) } }
-                    .disabled(model.activeTab == nil)
                 Button("Close All Tabs") { model.closeAllTabs() }
                     .disabled(model.tabs.isEmpty)
                 Divider()
                 Button("Explorer") { model.show(.explorer, toggle: false) }.keyboardShortcut("e", modifiers: [.command, .shift])
+                Button("Search") { model.findInFiles() }.keyboardShortcut("f", modifiers: [.command, .shift])
+                    .disabled(!model.hasRepository)
                 Button("Chats") { model.show(.chats, toggle: false) }.keyboardShortcut("1")
                 Button("Tasks") { model.show(.tasks, toggle: false) }.keyboardShortcut("2")
                 Button("Source Control") { model.show(.git, toggle: false) }.keyboardShortcut("3")
                 Button("Terminal") { model.show(.terminal, toggle: false) }.keyboardShortcut("4")
                 Button("Artifacts") { model.show(.artifacts, toggle: false) }.keyboardShortcut("5")
                 Divider()
+            }
+            CommandMenu("Go") {
+                Button("Go to File…") { model.quickOpen = QuickOpenRequest(text: "") }
+                    .keyboardShortcut("p")
+                Button("Go to Line…") { model.quickOpen = QuickOpenRequest(text: ":") }
+                    .keyboardShortcut("g", modifiers: .control)
+                    .disabled(!(model.activeTab?.isFile ?? false))
+                Divider()
+                Button("Next Tab") { model.cycleTab(by: 1) }
+                    .keyboardShortcut(.tab, modifiers: .control)
+                    .disabled(model.tabs.count < 2)
+                Button("Previous Tab") { model.cycleTab(by: -1) }
+                    .keyboardShortcut(.tab, modifiers: [.control, .shift])
+                    .disabled(model.tabs.count < 2)
+                Button("Reopen Closed Tab") { model.reopenClosedTab() }
+                    .keyboardShortcut("t", modifiers: [.command, .shift])
             }
             CommandGroup(after: .textEditing) {
                 Divider()

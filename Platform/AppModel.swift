@@ -24,10 +24,11 @@ enum Selection: Hashable {
 
 /// The activity bar: which list the side bar shows.
 enum SideActivity: String, CaseIterable {
-    case explorer, chats, tasks, git, terminal, artifacts
+    case explorer, search, chats, tasks, git, terminal, artifacts
     var title: String {
         switch self {
         case .explorer: "Explorer"
+        case .search: "Search"
         case .chats: "Chats"
         case .tasks: "Tasks"
         case .git: "Source Control"
@@ -38,6 +39,7 @@ enum SideActivity: String, CaseIterable {
     var icon: String {
         switch self {
         case .explorer: "doc.on.doc"
+        case .search: "magnifyingglass"
         case .chats: "bubble.left.and.text.bubble.right"
         case .tasks: "checklist"
         case .git: "arrow.triangle.branch"
@@ -49,7 +51,7 @@ enum SideActivity: String, CaseIterable {
     var needsRepository: Bool {
         switch self {
         case .chats, .artifacts: false
-        case .explorer, .tasks, .git, .terminal: true
+        case .explorer, .search, .tasks, .git, .terminal: true
         }
     }
 }
@@ -93,9 +95,16 @@ final class AppModel {
 
     /// The editor's tabs, left to right. The chat is never a tab: it fills the window while no tab is open, and sits
     /// in its own panel beside the tabs once one is.
-    var tabs: [Selection] = []
+    var tabs: [Selection] = [] {
+        didSet { rememberTabs() }
+    }
     /// The tab in front; nil only while no tab is open.
-    var activeTab: Selection?
+    var activeTab: Selection? {
+        didSet {
+            if case .file(let path)? = activeTab { noteRecentFile(path) }
+            rememberTabs()
+        }
+    }
     /// The tab the next single click in a side bar replaces, as in VS Code (shown in italics). Double-clicking a row
     /// or a tab keeps it.
     var previewTab: Selection?
@@ -119,9 +128,30 @@ final class AppModel {
     var expandedFolders: Set<String> = []
     @ObservationIgnored private var filesRequested = false
     /// The repository the open tabs belong to.
-    @ObservationIgnored private var tabsRepository: String?
+    @ObservationIgnored private(set) var tabsRepository: String?
     /// Lines picked in a file's gutter, by path: the first and last line, counted from 1.
     var fileSelection: [String: ClosedRange<Int>] = [:]
+    /// A line to bring into view in a file that may already be open (Go to Line).
+    var lineRequest: LineRequest?
+    /// Find in Files (⇧⌘F): what the search view asks for, what came back, and whether an answer is on its way.
+    var search = FileSearchQuery(text: "")
+    /// What the search field holds; `search.text` catches up once typing pauses.
+    var searchDraft = ""
+    var searchResults: FileSearchResults?
+    var searching = false
+    var searchFocusRequest = 0
+    /// Quick Open (⌘P) and the command palette (⇧⌘P), which are one box: nil while it's closed.
+    var quickOpen: QuickOpenRequest?
+    /// Commands run from the palette, most recent first: the next palette lists them first, as VS Code's does.
+    var recentCommands: [String] = UserDefaults.standard.stringArray(forKey: "recentCommands") ?? [] {
+        didSet { UserDefaults.standard.set(recentCommands, forKey: "recentCommands") }
+    }
+    /// The repository's files opened lately, most recent first: what an empty Quick Open offers.
+    var recentFiles: [String] = []
+    /// Tabs closed lately, the last one last, for Reopen Closed Tab (⇧⌘T).
+    @ObservationIgnored var closedTabs: [Selection] = []
+    /// While a repository's tabs are being put away or brought back, nothing is remembered or reopened.
+    @ObservationIgnored private(set) var switchingTabs = false
     /// Chats whose replies have been seen, so an artifact opens beside the chat only when it's new.
     @ObservationIgnored private var seenMessages: Set<UUID> = []
     /// The delegation popover above the composer.
@@ -343,6 +373,7 @@ final class AppModel {
 
     func closeTab(_ tab: Selection) {
         guard let index = tabs.firstIndex(of: tab) else { return }
+        if !switchingTabs { noteClosed(tab) }
         tabs.remove(at: index)
         if previewTab == tab { previewTab = nil }
         if activeTab == tab { activeTab = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)] }
@@ -350,16 +381,44 @@ final class AppModel {
     }
 
     func closeOtherTabs(_ tab: Selection) {
+        tabs.filter { $0 != tab }.forEach(noteClosed)
         tabs = tabs.filter { $0 == tab }
         if previewTab != tab { previewTab = nil }
         activeTab = tabs.first
     }
 
     func closeAllTabs() {
+        tabs.forEach(noteClosed)
         tabs = []
         previewTab = nil
         activeTab = nil
         chatPanelVisible = true
+    }
+
+    /// The tab after (or before) the one in front, round the ends (⌃⇥, ⌃⇧⇥).
+    func cycleTab(by step: Int) {
+        guard !tabs.isEmpty else { return }
+        let index = activeTab.flatMap { tabs.firstIndex(of: $0) } ?? 0
+        activeTab = tabs[((index + step) % tabs.count + tabs.count) % tabs.count]
+    }
+
+    /// Opens the tab closed last that can still open (⇧⌘T).
+    func reopenClosedTab() {
+        while let tab = closedTabs.popLast() {
+            switch tab {
+            case .task(let id) where ledger?.task(id) == nil: continue
+            case .project(let id) where workspace.folder(id) == nil: continue
+            case .file, .report, .timeline, .task, .terminal: if !hasRepository { continue }
+            default: break
+            }
+            return open(tab, pinned: true)
+        }
+    }
+
+    private func noteClosed(_ tab: Selection) {
+        closedTabs.removeAll { $0 == tab }
+        closedTabs.append(tab)
+        if closedTabs.count > 30 { closedTabs.removeFirst(closedTabs.count - 30) }
     }
 
     /// Shows the chat: beside the tabs if any are open, else filling the window.
@@ -381,12 +440,38 @@ final class AppModel {
     /// Opens a file of the repository (`path` relative to its root), with `lines` picked if given.
     func openFile(_ path: String, pinned: Bool = false, lines: ClosedRange<Int>? = nil) {
         if let lines { fileSelection[path] = lines }
+        expandFolders(containing: path)
+        open(.file(path), pinned: pinned)
+    }
+
+    /// Opens the explorer's folders down to `path`.
+    func expandFolders(containing path: String) {
         var folder = (path as NSString).deletingLastPathComponent
         while !folder.isEmpty {
             expandedFolders.insert(folder)
             folder = (folder as NSString).deletingLastPathComponent
         }
-        open(.file(path), pinned: pinned)
+    }
+
+    /// Runs Find in Files for `search` (the search view waits for a pause in typing before it asks).
+    func runSearch() {
+        guard hasRepository, !search.text.isEmpty else { searchResults = nil; searching = false; return }
+        searching = true
+        send(.searchFiles(search))
+    }
+
+    /// Opens the search view with its field focused (⇧⌘F).
+    func findInFiles() {
+        show(.search, toggle: false)
+        searchFocusRequest += 1
+    }
+
+    /// Picks a line of the file in front and brings it into view (Go to Line, ⌃G).
+    func goToLine(_ line: Int) {
+        guard case .file(let path)? = activeTab else { return }
+        let line = max(1, line)
+        fileSelection[path] = line...line
+        lineRequest = LineRequest(path: path, line: line)
     }
 
     /// Puts lines of a file in the composer, with where they come from, so the next message can ask about them or
@@ -745,19 +830,28 @@ final class AppModel {
             receivedSnapshot = true
             seenMessages = Set(s.chat.map(\.id))
             if tabsRepository != s.status.repositoryPath {
-                // Another repository (or none): its files, terminal and reports leave with it.
+                // Another repository (or none): its files, terminal and reports leave with it, and the tabs it had
+                // open last time come back, as VS Code reopens a folder the way it was left.
+                switchingTabs = true
                 tabsRepository = s.status.repositoryPath
                 files = nil
                 expandedFolders = []
                 fileSelection = [:]
                 taskTabs = [:]
+                closedTabs = []
+                searchResults = nil
                 for tab in tabs {
                     switch tab {
                     case .file, .terminal, .report, .timeline, .task: closeTab(tab)
                     default: break
                     }
                 }
-                if s.status.repositoryPath != nil, explorerOpen || filesRequested { refreshFiles() }
+                restoreTabs(ledger: s.ledger)
+                switchingTabs = false
+                rememberTabs()
+                if s.status.repositoryPath != nil, explorerOpen || filesRequested || tabs.contains(where: \.isFile) {
+                    refreshFiles()
+                }
             }
             if s.status.repositoryPath != nil { send(.refreshGit) } else { gitOverview = nil }
             validateSelection()
@@ -878,6 +972,11 @@ final class AppModel {
                     chatPanelVisible = true
                 }
             }
+        case .fileSearch(let found):
+            // Only the answer to what the search view asks now; an older one is already out of date.
+            guard found.query == search, found.repositoryPath == status.repositoryPath else { break }
+            searchResults = found
+            searching = false
         case .files(let listed):
             guard listed.repositoryPath == status.repositoryPath else { break }
             files = listed
@@ -895,6 +994,7 @@ final class AppModel {
         case .error(let message):
             importing = false
             readingExport = false
+            searching = false
             toast(message)
         }
     }

@@ -129,7 +129,38 @@ import PlatformEngine
                                                       requestText: "Add a --loud flag", threadID: model.activeThread?.id)
                 }),
                 ("20f-plan-panel-bottom", { scrollMainToBottom() }),
-                ("2-new-chat", { model.proposedPlan = nil; model.closeAllTabs(); model.composerText = "/"; model.newChat() }),
+                ("21-quick-open", {
+                    // Quick Open (⌘P): a file found by a few of its letters, with recent files and chats.
+                    model.proposedPlan = nil
+                    model.closeAllTabs()
+                    model.show(.explorer, toggle: false)
+                    model.openFile("Platform/Views/Workbench.swift", pinned: true)
+                    model.recentFiles = ["Platform/Views/Workbench.swift", "Platform/Views/ChatView.swift", "Platform/AppModel.swift", "README.md"]
+                    model.quickOpen = QuickOpenRequest(text: "qopen")
+                }),
+                ("21b-quick-open-recent", { model.quickOpen = QuickOpenRequest(text: "") }),
+                ("21c-palette", {
+                    model.recentCommands = ["view.git", "chat.new", "go.file"]
+                    model.quickOpen = QuickOpenRequest(text: ">")
+                }),
+                ("21d-palette-search", { model.quickOpen = QuickOpenRequest(text: ">tab") }),
+                ("21e-go-to-line", { model.quickOpen = QuickOpenRequest(text: ":120") }),
+                ("21f-line-shown", { model.quickOpen = nil; model.goToLine(120) }),
+                ("21g-search", {
+                    // Find in Files (⇧⌘F): matches grouped by file, the query highlighted in each line.
+                    model.quickOpen = nil
+                    model.search = FileSearchQuery(text: "quickOpen")
+                    model.searchDraft = "quickOpen"
+                    model.findInFiles()
+                    model.runSearch()
+                }),
+                ("21h-search-open", {
+                    if let hit = model.searchResults?.hits.first(where: { $0.path.hasSuffix("AppModel.swift") }) {
+                        model.openFile(hit.path, lines: hit.line...hit.line)
+                        model.goToLine(hit.line)
+                    }
+                }),
+                ("2-new-chat", { model.show(.explorer, toggle: false); model.quickOpen = nil; model.proposedPlan = nil; model.closeAllTabs(); model.composerText = "/"; model.newChat() }),
                 ("3-project", {
                     model.composerText = ""
                     if let f = model.workspace.folders.first { model.selection = .project(f.id) }

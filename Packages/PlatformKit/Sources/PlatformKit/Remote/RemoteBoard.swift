@@ -16,7 +16,7 @@ public enum RemoteEvents {
              .planProposed, .ledgerUpdated, .statusUpdated, .verificationProgress, .diff, .attention, .error:
             return event
         case .configUpdated, .gitOverview, .gitActionFinished, .agentEvent, .logs, .importableProjects, .chatExportScanned,
-             .gitHubUpdated, .gitHubCloned, .projectImported, .terminalsUpdated, .artifacts, .terminalOutput, .files:
+             .gitHubUpdated, .gitHubCloned, .projectImported, .terminalsUpdated, .artifacts, .terminalOutput, .files, .fileSearch:
             return nil
         }
     }

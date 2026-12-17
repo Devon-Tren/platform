@@ -224,6 +224,15 @@ private struct CodeLines: View {
             .onAppear {
                 if let picked { proxy.scrollTo(max(1, picked.lowerBound - 4), anchor: .top) }
             }
+            .onChange(of: model.lineRequest) { _, request in
+                // Go to Line: a line past the end means the last one.
+                guard let request, request.path == path, !lines.isEmpty else { return }
+                let line = min(request.line, lines.count)
+                if line != request.line { model.fileSelection[path] = line...line }
+                // Unanimated: an animated jump to rows a lazy stack hasn't built yet can stop short.
+                proxy.scrollTo(max(1, line - 4), anchor: .top)
+                DispatchQueue.main.async { proxy.scrollTo(max(1, line - 4), anchor: .top) }
+            }
         }
         .overlay(alignment: .bottom) {
             if let picked { PickBar(path: path, lines: picked, code: code(picked)) { model.fileSelection[path] = nil }.padding(.bottom, 14) }

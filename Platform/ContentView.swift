@@ -34,6 +34,8 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .top) { TitleBar(height: titleHeight).offset(y: -titleHeight) }
+            .overlay { QuickOpenOverlay(top: 6) }
+            .animation(.easeOut(duration: 0.1), value: model.quickOpen?.id)
         }
         .background(Palette.chrome)
         .background(WindowChrome())
@@ -102,7 +104,15 @@ struct TitleBar: View {
                     .padding(.trailing, 8)
                 }
             }
-            RepositorySwitcher()
+            HStack(spacing: 6) {
+                RepositorySwitcher()
+                Button { model.quickOpen = QuickOpenRequest(text: "") } label: {
+                    Image(systemName: "magnifyingglass").font(.system(size: 11.5, weight: .medium))
+                }
+                .buttonStyle(IconButtonStyle(size: 24))
+                .help("Go to a file, chat or task (⌘P) · Show all commands (⇧⌘P)")
+            }
+            .padding(.leading, 30)
         }
         .frame(height: height)
         .background(Palette.chrome)
@@ -249,7 +259,7 @@ struct ActivityBar: View {
 
     private func badge(_ a: SideActivity) -> Int? {
         switch a {
-        case .explorer: nil
+        case .explorer, .search: nil
         case .chats: model.proposedPlan == nil ? nil : 1
         case .tasks: model.readyToMergeCount + model.failedCount
         case .git: model.gitOverview.map { $0.changes.count }
@@ -296,6 +306,7 @@ struct SideBar: View {
             } else {
                 switch model.activity {
                 case .explorer: ExplorerSidebar()
+                case .search: SearchSidebar()
                 case .chats: ChatsSidebar()
                 case .tasks: TasksSidebar()
                 case .git: SourceControlSidebar()
@@ -615,6 +626,7 @@ struct WelcomeView: View {
                     }
                     ShortcutRow(title: "Import Project", keys: "⇧ ⌘ I") { model.openImport() }
                     ShortcutRow(title: "Clone from GitHub", keys: "") { model.openImport(.gitHub) }
+                    ShortcutRow(title: "Show All Commands", keys: "⇧ ⌘ P") { model.quickOpen = QuickOpenRequest(text: ">") }
                     ShortcutRow(title: "Settings", keys: "⌘ ,")
                     ShortcutRow(title: "Toggle Side Bar", keys: "⌘ B")
                 }

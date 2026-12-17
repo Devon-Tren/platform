@@ -353,6 +353,51 @@ public struct GitManager: Sendable {
         return (Array(paths.prefix(limit)), paths.count > limit)
     }
 
+    /// Find in Files: `git grep` over the files git doesn't ignore (tracked and untracked), text files only, at most
+    /// `FileSearchResults.perFile` lines a file and `FileSearchResults.limit` in all. A query git can't read (a broken
+    /// regular expression) comes back as a problem, not an error.
+    public func search(_ root: String, _ query: FileSearchQuery) async throws -> FileSearchResults {
+        var result = FileSearchResults(repositoryPath: root, query: query, hits: [], truncated: false)
+        guard !query.text.isEmpty else { return result }
+        var arguments = ["grep", "-n", "-I", "-z", "--untracked", "--no-color", "--max-count", "\(FileSearchResults.perFile)"]
+        if !query.matchCase { arguments.append("-i") }
+        if query.wholeWord { arguments.append("-w") }
+        arguments.append(query.regex ? "-E" : "-F")
+        arguments += ["-e", query.text, "--"]
+        let output = try await run(arguments, in: root, timeout: .seconds(20))
+        // 1 is "nothing matched"; anything else that isn't 0 is git refusing the query.
+        if output.status.timedOut {
+            result.problem = "The search took too long. Try more specific text."
+            return result
+        }
+        guard output.succeeded || output.status.exitCode == 1 else {
+            let detail = output.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            result.problem = detail.isEmpty ? "git grep couldn't run this search." : detail.replacingOccurrences(of: "fatal: ", with: "")
+            return result
+        }
+        (result.hits, result.truncated) = Self.parseGrep(output.stdout, limit: FileSearchResults.limit)
+        return result
+    }
+
+    /// `git grep -n -z` lines: path NUL line NUL text.
+    static func parseGrep(_ output: String, limit: Int) -> ([FileSearchResults.Hit], Bool) {
+        var hits: [FileSearchResults.Hit] = []
+        var perFile: [String: Int] = [:]
+        var truncated = false
+        for record in output.split(separator: "\n", omittingEmptySubsequences: true) {
+            let fields = record.split(separator: "\0", maxSplits: 2, omittingEmptySubsequences: false)
+            guard fields.count == 3, let line = Int(fields[1]) else { continue }
+            guard hits.count < limit else { truncated = true; break }
+            let path = String(fields[0])
+            perFile[path, default: 0] += 1
+            if perFile[path]! >= FileSearchResults.perFile { truncated = true }
+            var text = String(fields[2]).replacingOccurrences(of: "\t", with: "    ")
+            if text.count > FileSearchResults.lineLength { text = String(text.prefix(FileSearchResults.lineLength)) + "…" }
+            hits.append(.init(path: path, line: line, text: text))
+        }
+        return (hits, truncated)
+    }
+
     public func overview(_ root: String) async throws -> GitOverview {
         let state = try await inspect(root)
         var overview = GitOverview(branch: state.branch, head: state.head)

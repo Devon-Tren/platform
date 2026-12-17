@@ -20,6 +20,13 @@ extension Engine {
         emit(.files(RepositoryFiles(repositoryPath: project.repositoryRoot, paths: listed.paths, truncated: listed.truncated)))
     }
 
+    func searchFiles(_ query: FileSearchQuery) async throws {
+        let project = try requireProject()
+        let found = try await project.git.search(project.repositoryRoot, query)
+        guard self.project?.store === project.store else { return }
+        emit(.fileSearch(found))
+    }
+
     func runGit(_ action: GitAction) async throws {
         let project = try requireProject()
         if let running = status.gitAction { throw EngineError("\(running.progressLabel.dropLast()) is still running.") }

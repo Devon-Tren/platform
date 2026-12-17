@@ -492,20 +492,42 @@ nothing is pushed.
 
 The window is laid out like a code editor:
 
-- **Activity bar** (left edge): Explorer (⇧⌘E), Chats (⌘1), Tasks (⌘2), Source Control (⌘3), Terminal (⌘4) and
-  Artifacts (⌘5). ⌘B hides the side bar.
+- **Activity bar** (left edge): Explorer (⇧⌘E), Search (⇧⌘F), Chats (⌘1), Tasks (⌘2), Source Control (⌘3),
+  Terminal (⌘4) and Artifacts (⌘5). ⌘B hides the side bar.
 - **Explorer.** Every file git knows of, plus untracked ones it doesn't ignore (up to 25,000), with git colours:
   modified in blue with **M**, new in green with **U** (untracked) or **A** (added), conflicts marked **C**. A folder
   with changes inside gets a dot. Filter by name; right-click to ask about a file, copy its path or reveal it.
+- **Search** (⇧⌘F). Searches the text of the same files as you type, with toggles for match case (**Aa**), whole word
+  (**ab**) and regular expression (**.\***). Results are grouped by file, the match highlighted; a click opens the file at
+  that line in the preview tab, a double click keeps it. Files git ignores and binary files aren't searched, and at most
+  2,000 lines (50 a file) are listed.
 - **Tabs.** A single click opens a preview tab (its title in italics) that the next click replaces; a double click, or
   any change you start from it, keeps it. Files, tasks, projects, artifacts, the terminal, the report card and the plan
   timeline all open as tabs. ⌥⌘B shows or hides the chat beside them; drag the line between them to resize it.
-  With no tabs open the chat fills the window.
+  With no tabs open the chat fills the window. ⌘W closes the tab in front, ⇧⌘T reopens the last one you closed, and
+  ⌃⇥ / ⌃⇧⇥ move to the next and previous tab. Each repository remembers its tabs: switch away and back, or quit and
+  reopen, and the files, tasks, report card and timeline you had open come back (a file that's gone or a task that's
+  no longer in the ledger is left out).
 - **Files.** Read-only, coloured, with line numbers; long lines wrap under their own indentation. Click a line number
   (shift-click for a range) and use **Ask** or **Change…** to bring those lines into the chat. Platform doesn't edit
   files in the editor: the AIs change them in their own worktrees, and you merge what passes.
 - **Status bar.** The repository, branch, ahead and behind, how many files changed, the active plan's progress, the
   picked lines and language of the open file, and which agents are ready.
+
+### Quick Open and the command palette
+
+One box at the top of the window, as in VS Code (the magnifying glass beside the repository name opens it too):
+
+| Keys | Type | What it does |
+| --- | --- | --- |
+| ⌘P | a name | Goes to a file, chat or task. Letters can be spread out (`wbsw` finds `Workbench.swift`); matches in the file name come first. Empty, it lists the files you opened lately. |
+| ⌘P | `name:42` | Opens the file at line 42. |
+| ⇧⌘P | `>` then words | Every command, by area (`View:`, `Chat:`, `File:`, `Git:`, `Tasks:` …) with its keys beside it. The ones you ran lately come first. |
+| ⌃G | `:` then a number | Goes to a line of the file in front and picks it, ready for **Ask** or **Change…**. |
+| | `?` | Lists what the box can do. |
+
+↑ and ↓ (or ⌃N and ⌃P) move, ↩ opens, esc closes. **Git: Push…** from the palette still asks first and never
+force-pushes, like the button in Source Control.
 
 ### Small jobs in the chat
 

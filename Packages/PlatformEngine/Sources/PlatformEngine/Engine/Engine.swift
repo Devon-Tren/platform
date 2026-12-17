@@ -256,6 +256,7 @@ public actor Engine {
         case .checkURL(let url, let terminalID): await checkURL(url, terminalID: terminalID)
         case .requestArtifacts: emit(.artifacts(collectArtifacts()))
         case .listFiles: try await listFiles()
+        case .searchFiles(let query): try await searchFiles(query)
         case .answerCommandRequest(let requestID, let approve, let always):
             try await answerCommandRequest(requestID, approve: approve, alwaysAllow: always)
         case .setGoalsAndConstraints(let goals, let constraints):

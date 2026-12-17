@@ -113,6 +113,43 @@ struct GitManagerTests {
         #expect(state.problems(targetBranch: "main").contains("The repository has no commits."))
     }
 
+    @Test func findInFilesSearchesTrackedAndUntrackedTextButNotIgnored() async throws {
+        let repo = try await TempRepo()
+        defer { repo.cleanUp() }
+        try repo.write("src/a.swift", "let total = 1\nlet Totals = [total]\n\tprint(total)\n")
+        try repo.write("notes: today.txt", "total here too\n")  // a colon in the name survives -z
+        try repo.write("ignored/b.swift", "let total = 2\n")
+        try Data([0, 1, 2, 116, 111, 116, 97, 108]).write(to: URL(fileURLWithPath: repo.root).appendingPathComponent("blob.bin"))
+
+        let found = try await repo.git.search(repo.root, FileSearchQuery(text: "total"))
+        #expect(found.problem == nil)
+        #expect(Set(found.hits.map(\.path)) == ["src/a.swift", "notes: today.txt"])
+        #expect(found.hits.filter { $0.path == "src/a.swift" }.map(\.line) == [1, 2, 3])
+        #expect(found.hits.first { $0.line == 3 }?.text == "    print(total)")
+
+        let cased = try await repo.git.search(repo.root, FileSearchQuery(text: "Totals", matchCase: true))
+        #expect(cased.hits.map(\.line) == [2])
+        let word = try await repo.git.search(repo.root, FileSearchQuery(text: "total", matchCase: true, wholeWord: true))
+        #expect(word.hits.filter { $0.path == "src/a.swift" }.map(\.line) == [1, 2, 3])
+        let regex = try await repo.git.search(repo.root, FileSearchQuery(text: "^let [A-Z]", matchCase: true, regex: true))
+        #expect(regex.hits.map(\.line) == [2])
+        let literal = try await repo.git.search(repo.root, FileSearchQuery(text: "[total]"))
+        #expect(literal.hits.map(\.line) == [2])
+
+        let none = try await repo.git.search(repo.root, FileSearchQuery(text: "nowhere to be found"))
+        #expect(none.hits.isEmpty && none.problem == nil)
+        let broken = try await repo.git.search(repo.root, FileSearchQuery(text: "(unclosed", regex: true))
+        #expect(broken.hits.isEmpty && broken.problem != nil)
+    }
+
+    @Test func findInFilesStopsAtItsLimit() {
+        let output = (1...30).map { "f.txt\0\($0)\0line \($0)" }.joined(separator: "\n") + "\n"
+        let (hits, truncated) = GitManager.parseGrep(output, limit: 10)
+        #expect(hits.count == 10 && truncated)
+        let long = GitManager.parseGrep("f.txt\0" + "1\0" + String(repeating: "x", count: 1_000) + "\n", limit: 10).0
+        #expect(long.first?.text.count == FileSearchResults.lineLength + 1)
+    }
+
     @Test func worktreeEditLeavesRootUntouchedAndHostCommits() async throws {
         let repo = try await TempRepo()
         defer { repo.cleanUp() }

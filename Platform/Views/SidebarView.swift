@@ -660,10 +660,10 @@ struct SourceControlSidebar: View {
                 .buttonStyle(.secondary).disabled(busy || o.upstream == nil)
                 .help("Fast-forward to the upstream branch. Never merges or rebases.")
                 if o.upstream == nil && !o.remotes.isEmpty {
-                    Button("Publish") { confirmPush(o) }.buttonStyle(.primary).disabled(busy)
+                    Button("Publish") { model.confirmPush(o) }.buttonStyle(.primary).disabled(busy)
                         .help("Push this branch and set its upstream")
                 } else {
-                    Button(o.ahead > 0 ? "Push \(o.ahead)" : "Push") { confirmPush(o) }
+                    Button(o.ahead > 0 ? "Push \(o.ahead)" : "Push") { model.confirmPush(o) }
                         .buttonStyle(.primary).disabled(busy || o.ahead == 0 || o.remotes.isEmpty)
                         .help("Push your commits. Platform never force-pushes.")
                 }
@@ -684,18 +684,6 @@ struct SourceControlSidebar: View {
         if o.behind > 0 { parts.append("\(o.behind) to pull") }
         let sync = parts.isEmpty ? "Up to date" : parts.joined(separator: " · ")
         return sync + " · " + (o.lastFetch.map { "fetched \(Format.ago($0)) ago" } ?? "never fetched")
-    }
-
-    private func confirmPush(_ o: GitOverview) {
-        let branch = o.branch ?? "HEAD"
-        let remote = o.upstream ?? "\(o.remotes.first(where: { $0.name == "origin" })?.name ?? o.remotes.first?.name ?? "origin")/\(branch)"
-        let title = o.upstream == nil ? "Publish \(branch) to \(remote)?"
-            : "Push \(o.ahead) commit\(o.ahead == 1 ? "" : "s") to \(remote)?"
-        model.confirm = ConfirmRequest(title: title,
-                                       message: "This sends your commits to the remote, where others can see them. Platform never force-pushes.",
-                                       actionTitle: o.upstream == nil ? "Publish" : "Push", destructive: false) {
-            model.send(.runGit(.push))
-        }
     }
 }
 

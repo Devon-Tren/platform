@@ -498,6 +498,10 @@ struct ChatEmptyState: View {
                     ShortcutRow(title: "New line", keys: "⇧ ↩")
                     if model.hasRepository { ShortcutRow(title: "Generate a plan", keys: "⇧ ⌘ ↩") }
                     ShortcutRow(title: "Commands", keys: "/")
+                    if model.hasRepository {
+                        ShortcutRow(title: "Go to file", keys: "⌘ P") { model.quickOpen = QuickOpenRequest(text: "") }
+                    }
+                    ShortcutRow(title: "All commands", keys: "⇧ ⌘ P") { model.quickOpen = QuickOpenRequest(text: ">") }
                     ShortcutRow(title: "New chat", keys: "⌘ N") { model.newChat(in: thread?.folderID) }
                     ShortcutRow(title: "Toggle side bar", keys: "⌘ B") { model.sidebarVisible.toggle() }
                 }
