@@ -262,7 +262,7 @@ private struct FileRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: file.isText ? "doc.text" : "doc").font(.system(size: 13)).foregroundStyle(Palette.lavenderGray).frame(width: 18)
+            Image(systemName: file.isText ? "doc.text" : "doc").font(.system(size: 13)).foregroundStyle(Palette.sage).frame(width: 18)
             Text(file.name).font(.system(size: 13)).foregroundStyle(Palette.text).lineLimit(1)
             Text(file.isText ? "text" : "name only").font(.system(size: 11)).foregroundStyle(file.isText ? Palette.textFaint : Palette.warn)
             Spacer()

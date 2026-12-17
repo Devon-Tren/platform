@@ -8,6 +8,8 @@ import UserNotifications
 enum Selection: Hashable {
     /// The active chat of the workspace.
     case chat
+    /// The repository at a glance: what needs you, what's running, what finished while you were away.
+    case home
     case project(UUID)
     case task(UUID)
     /// A command in the terminal, or the page for starting one (nil).
@@ -425,7 +427,7 @@ final class AppModel {
             switch tab {
             case .task(let id) where ledger?.task(id) == nil: continue
             case .project(let id) where workspace.folder(id) == nil: continue
-            case .file, .report, .timeline, .task, .terminal: if !hasRepository { continue }
+            case .file, .report, .timeline, .task, .terminal, .home: if !hasRepository { continue }
             default: break
             }
             return open(tab, pinned: true)
@@ -927,11 +929,15 @@ final class AppModel {
                 searchResults = nil
                 for tab in tabs {
                     switch tab {
-                    case .file, .terminal, .report, .timeline, .task: closeTab(tab)
+                    case .file, .terminal, .report, .timeline, .task, .home: closeTab(tab)
                     default: break
                     }
                 }
                 restoreTabs(ledger: s.ledger)
+                // A repository with history opens on Home when nothing else was left open.
+                if tabs.isEmpty, s.status.repositoryPath != nil, s.ledger?.tasks.isEmpty == false, !DebugSnapshots.isSnapshotting {
+                    open(.home, pinned: true)
+                }
                 switchingTabs = false
                 rememberTabs()
                 if s.status.repositoryPath != nil, explorerOpen || filesRequested || tabs.contains(where: \.isFile) {

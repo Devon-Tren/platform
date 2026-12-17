@@ -26,12 +26,14 @@ extension Selection {
         case .task(let id): "task:" + id.uuidString
         case .report: "report"
         case .timeline: "timeline"
+        case .home: "home"
         default: nil
         }
     }
 
     init?(memory: String) {
         if memory == "report" { self = .report }
+        else if memory == "home" { self = .home }
         else if memory == "timeline" { self = .timeline }
         else if memory.hasPrefix("file:") { self = .file(String(memory.dropFirst(5))) }
         else if memory.hasPrefix("task:"), let id = UUID(uuidString: String(memory.dropFirst(5))) { self = .task(id) }

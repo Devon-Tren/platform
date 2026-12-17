@@ -2,7 +2,7 @@ import SwiftUI
 import PlatformKit
 
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case repository = "Repository", agents = "Agents", delegation = "Delegation", commands = "Commands", general = "General", diagnostics = "Diagnostics", remote = "Remote"
+    case repository = "Repository", agents = "Agents", delegation = "Delegation", commands = "Commands", general = "General", appearance = "Appearance", diagnostics = "Diagnostics", remote = "Remote"
     var id: String { rawValue }
     /// Edits a draft that Save and Revert apply; the other tabs save as you go or have nothing to save.
     var editsDraft: Bool { [.repository, .agents, .commands, .general].contains(self) }
@@ -13,6 +13,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .delegation: "arrow.triangle.branch"
         case .commands: "terminal"
         case .general: "gearshape"
+        case .appearance: "paintpalette"
         case .diagnostics: "stethoscope"
         case .remote: "iphone"
         }
@@ -44,6 +45,7 @@ struct SettingsView: View {
                 case .delegation: ScrollView { DelegationPanel().padding(24) }.scrollIndicators(.never)
                 case .commands: CommandsSettings(draft: $draft)
                 case .general: GeneralSettings(draft: $draft)
+                case .appearance: AppearanceSettings()
                 case .diagnostics: DiagnosticsSettings()
                 case .remote: RemoteSettings()
                 }
@@ -55,7 +57,7 @@ struct SettingsView: View {
         .frame(width: 720, height: 600)
         .background(Palette.base)
         .background(WindowChrome(hideTitle: true))
-        .toggleStyle(.lavender)
+        .toggleStyle(.themed)
         .tint(Palette.accent)
         .onChange(of: model.requestedSettingsTab, initial: true) { _, requested in
             if let requested, let wanted = SettingsTab(rawValue: requested) { tab = wanted }
@@ -105,7 +107,7 @@ extension SettingsView {
                         Text(t.rawValue).font(.system(size: 11, weight: tab == t ? .semibold : .medium))
                     }
                     .foregroundStyle(tab == t ? Palette.accentBright : Palette.textMuted)
-                    .frame(width: 86, height: 48)
+                    .frame(width: 80, height: 48)
                 }
                 .buttonStyle(RowButtonStyle(selected: tab == t))
             }

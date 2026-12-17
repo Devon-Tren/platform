@@ -209,7 +209,7 @@ private struct NewProjectField: View {
             model.openImport(tab)
         } label: {
             HStack(spacing: 7) {
-                Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(Palette.lavenderGray).frame(width: 16)
+                Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(Palette.sage).frame(width: 16)
                 Text(title).font(.system(size: 12)).foregroundStyle(Palette.textMuted).lineLimit(1)
                 Spacer(minLength: 0)
             }
@@ -248,7 +248,7 @@ private struct ProjectRow: View {
                     .contentShape(Rectangle())
                     .onTapGesture { withAnimation(.easeOut(duration: 0.12)) { open.toggle() } }
                 Image(systemName: open ? "folder.fill" : "folder").font(.system(size: 12))
-                    .foregroundStyle(selected ? Palette.accent : Palette.lavenderGray)
+                    .foregroundStyle(selected ? Palette.accent : Palette.sage)
                 if renaming == folder.id {
                     TextField("Name", text: $name).textFieldStyle(.plain).font(.system(size: 13)).foregroundStyle(Palette.text)
                         .focused($focused)
@@ -304,7 +304,7 @@ private struct PlaceLabel: View {
             Image(systemName: place.repositoryPath == nil ? "bubble.left" : "arrow.triangle.branch").font(.system(size: 8.5))
             Text(place.name).lineLimit(1)
         }
-        .font(.system(size: 10.5)).foregroundStyle(Palette.lavenderGray.opacity(0.62))
+        .font(.system(size: 10.5)).foregroundStyle(Palette.sage.opacity(0.62))
         .help(place.repositoryPath.map { "In \(($0 as NSString).abbreviatingWithTildeInPath). Opening it switches to that repository." }
               ?? "In general chats. Opening it leaves the repository that's open.")
     }
@@ -326,8 +326,8 @@ private struct ElsewhereProjectRow: View {
                     .frame(width: 12, height: 20)
                     .contentShape(Rectangle())
                     .onTapGesture { withAnimation(.easeOut(duration: 0.12)) { open.toggle() } }
-                Image(systemName: "folder").font(.system(size: 12)).foregroundStyle(Palette.lavenderGray.opacity(0.75))
-                Text(folder.name).font(.system(size: 13)).foregroundStyle(Palette.lavenderGray).lineLimit(1)
+                Image(systemName: "folder").font(.system(size: 12)).foregroundStyle(Palette.sage.opacity(0.75))
+                Text(folder.name).font(.system(size: 13)).foregroundStyle(Palette.sage).lineLimit(1)
                 Spacer(minLength: 4)
                 PlaceLabel(place: place)
             }
@@ -348,7 +348,7 @@ private struct ElsewhereChatRow: View {
     var body: some View {
         Button { model.openElsewhere(place, thread: thread.id) } label: {
             HStack(spacing: 6) {
-                Text(thread.title).font(.system(size: 13)).foregroundStyle(Palette.lavenderGray).lineLimit(1)
+                Text(thread.title).font(.system(size: 13)).foregroundStyle(Palette.sage).lineLimit(1)
                 Spacer(minLength: 4)
                 PlaceLabel(place: place)
             }
@@ -391,7 +391,7 @@ struct ChatRow: View {
                     Spinner(size: 10)
                 } else if hovered {
                     Menu { menu } label: {
-                        Image(systemName: "ellipsis").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.lavenderGray)
+                        Image(systemName: "ellipsis").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.sage)
                             .frame(width: 18, height: 18).contentShape(Rectangle())
                     }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()

@@ -162,12 +162,12 @@ private struct FileGroupRow: View {
         Button(action: toggle) {
             HStack(spacing: 5) {
                 Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(Palette.lavenderGray).frame(width: 10)
+                    .foregroundStyle(Palette.sage).frame(width: 10)
                 FileIcon(path: path, size: 11.5)
                 Text(name).font(.system(size: 12.5)).foregroundStyle(Palette.text).lineLimit(1).layoutPriority(1)
                 Text(folder).font(.system(size: 11)).foregroundStyle(Palette.textFaint).lineLimit(1).truncationMode(.head)
                 Spacer(minLength: 4)
-                Text("\(count)").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.lavenderGray)
+                Text("\(count)").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.sage)
                     .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 15)
                     .background(Palette.card, in: Capsule())
             }

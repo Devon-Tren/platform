@@ -56,7 +56,7 @@ struct OpenRepositoryPane: View {
 
     private func row(_ path: String) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "folder").font(.system(size: 13)).foregroundStyle(Palette.lavenderGray).frame(width: 18)
+            Image(systemName: "folder").font(.system(size: 13)).foregroundStyle(Palette.sage).frame(width: 18)
             VStack(alignment: .leading, spacing: 2) {
                 Text((path as NSString).lastPathComponent).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text).lineLimit(1)
                 Text(((path as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath)
@@ -232,7 +232,7 @@ struct GitHubPane: View {
                 if account.state == .signedIn, let login = account.login {
                     Text(String(login.prefix(1)).uppercased()).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.accentBright)
                 } else {
-                    Image(systemName: "person").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.lavenderGray)
+                    Image(systemName: "person").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.sage)
                 }
             }
             .frame(width: 30, height: 30)
@@ -347,7 +347,7 @@ struct GitHubPane: View {
         let listed = account.repositories.contains { $0.fullName == repo.fullName }
         return HStack(spacing: 10) {
             Image(systemName: !listed ? "link" : repo.isPrivate ? "lock" : "book.closed")
-                .font(.system(size: 12.5)).foregroundStyle(Palette.lavenderGray).frame(width: 18)
+                .font(.system(size: 12.5)).foregroundStyle(Palette.sage).frame(width: 18)
             VStack(alignment: .leading, spacing: 2) {
                 Text(repo.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text).lineLimit(1)
                 Text(listed ? repo.owner + (repo.summary.map { " · \($0)" } ?? "") : "\(repo.owner) · clone by address")

@@ -22,6 +22,8 @@ import PlatformEngine
     static var isQuiet: Bool {
         ProcessInfo.processInfo.environment["PLATFORM_SNAPSHOT_DIR"] != nil && ProcessInfo.processInfo.environment["PLATFORM_SNAPSHOT_QUIET"] == "1"
     }
+    /// Snapshots hold every movement still (the shimmer, breathing, the travelling edge) so pictures compare cleanly.
+    static var stillFrames: Bool { isSnapshotting }
 
     private static var hiding: NSObjectProtocol?
 
@@ -345,6 +347,41 @@ import PlatformEngine
                     model.artifacts = next + first
                     if let old = first.first, let new = next.first { model.showVersion(new.id, replacing: old.id) }
                 }),
+                ("24-home", {
+                    // Home: a plan under way, one change waiting, two being written or checked, two merged.
+                    model.artifacts = []
+                    model.closeAllTabs()
+                    model.show(.chats, toggle: false)
+                    sampleTeam(model)
+                    model.open(.home, pinned: true)
+                }),
+                ("24b-home-narrow", {
+                    model.chatPanelWidth = 560
+                }),
+                ("25-settings-appearance", {
+                    model.chatPanelWidth = 460
+                    model.requestedSettingsTab = SettingsTab.appearance.rawValue
+                    openSettings()
+                }),
+                ("25b-settings-appearance-harbor", {
+                    model.requestedSettingsTab = SettingsTab.appearance.rawValue
+                    openSettings()
+                    if let harbor = ThemePreset.all.first(where: { $0.id == "harbor" }) { ThemeStore.shared.apply(harbor.choice) }
+                }),
+                ("25c-home-harbor", {
+                    // Another scheme over the whole window: everything follows the three picks.
+                    if let harbor = ThemePreset.all.first(where: { $0.id == "harbor" }) { ThemeStore.shared.apply(harbor.choice) }
+                    for window in NSApp.windows where window.identifier?.rawValue.hasPrefix("main") != true && window.isVisible { window.close() }
+                    model.closeAllTabs()
+                    sampleTeam(model)
+                    model.open(.home, pinned: true)
+                }),
+                ("25d-home-custom", {
+                    // Picks of one's own, with High contrast.
+                    ThemeStore.shared.apply(ThemeChoice(base: ThemeRGB(hex: 0x2A2420), structure: ThemeRGB(hex: 0x7A6A58),
+                                                        accent: ThemeRGB(hex: 0xE9A27C), contrast: .high))
+                }),
+                ("25e-theme-standard", { ThemeStore.shared.reset() }),
             ]
             // A live run against real AIs (uses quota): a question that needs a command, approved here.
             if let question = ProcessInfo.processInfo.environment["PLATFORM_SNAPSHOT_LIVE"] {
@@ -398,6 +435,61 @@ import PlatformEngine
     }
 
     /// A small job approved in the active chat, at `status`, with its review and diff.
+    /// A plan of five tasks across the team, for Home and the rail.
+    static func sampleTeam(_ model: AppModel) {
+        let now = Date()
+        let planID = UUID()
+        let specs: [(String, String, AgentProvider, TaskStatus)] = [
+            ("T1", "Settings model and storage", .codex, .merged),
+            ("T2", "Theme colours from three picks", .claude, .merged),
+            ("T3", "Appearance tab in Settings", .claude, .running),
+            ("T4", "Dock icon in the theme's colours", .codex, .readyToMerge),
+            ("T5", "Snapshot scenes for Appearance", .kimi, .verifying),
+            ("T6", "Guide and README", .claude, .queued),
+        ]
+        let definitions = specs.map { TaskDefinition(id: $0.0, title: $0.1, description: $0.1, agent: $0.2, acceptanceCriteria: [], kind: .implementation) }
+        let plan = ApprovedPlan(id: planID, plan: TaskPlan(goal: "Let people pick Platform's colours in Settings", tasks: definitions),
+                                approvedAt: now.addingTimeInterval(-3 * 3600), initialCommit: "a1b2c3d", expectedTargetHead: "a1b2c3d",
+                                targetBranch: "main", configHash: "", ledgerRevision: 1, workerModels: [:], status: .active,
+                                mergeWhenReady: false, threadID: model.workspace.activeThreadID)
+        var ledger = Ledger(projectID: "sample", repositoryPath: model.status.repositoryPath ?? "", targetBranch: "main")
+        ledger.plans = [plan]
+        ledger.activePlanID = planID
+        for (index, spec) in specs.enumerated() {
+            var task = AgentTask(definition: definitions[index], planID: planID, status: spec.3)
+            task.worker = ModelSelection(provider: spec.2, model: spec.2 == .codex ? "gpt-6.2-sol" : "opus", effort: "high")
+            task.attempt = 1
+            task.startedAt = now.addingTimeInterval(-Double(200 + index * 140))
+            if spec.3 == .merged {
+                task.mergedAt = now.addingTimeInterval(-Double(index == 0 ? 2 * 3600 : 50 * 60))
+                task.changedFiles = index == 0 ? ["Platform/ThemeStore.swift", "Platform/Theme.swift"] : ["Platform/Theme.swift"]
+                task.review = TaskReview(reviewer: ModelSelection(provider: spec.2 == .codex ? .claude : .codex, model: "x"), verdict: .approve,
+                                         summary: "Looks right.", issues: [])
+            }
+            if spec.3 == .readyToMerge {
+                task.candidateCommit = "e4f5a6b"
+                task.changedFiles = ["Platform/ThemeStore.swift"]
+                task.review = TaskReview(reviewer: ModelSelection(provider: .claude, model: "opus"), verdict: .approve,
+                                         summary: "The icon keeps its glass and only its hue turns; the standard theme shows the shipped icon untouched.",
+                                         issues: [])
+            }
+            ledger.tasks.append(task)
+            if spec.3 == .verifying {
+                model.verificationProgress[task.id] = ["build", "test"].map {
+                    CommandResult(commandID: $0, exitCode: 0, signal: nil, duration: 12, passed: true, timedOut: false, logPath: "")
+                }
+            }
+        }
+        model.ledger = ledger
+        model.status.quotas = [
+            ProviderQuota(provider: .claude, windows: [QuotaWindow(name: "five_hour", utilization: 0.31, resetsAt: now.addingTimeInterval(9000)),
+                                                       QuotaWindow(name: "seven_day", utilization: 0.46, resetsAt: now.addingTimeInterval(3 * 86_400))],
+                          source: "Claude Code"),
+            ProviderQuota(provider: .codex, windows: [QuotaWindow(name: "seven_day", utilization: 0.78, resetsAt: now.addingTimeInterval(2 * 86_400))],
+                          source: "your last Codex session"),
+        ]
+    }
+
     static func sampleWork(_ model: AppModel, status: TaskStatus) {
         if model.workspace.activeThread == nil {
             let made = ChatThread(title: "Add a --loud flag", messageCount: 2)
@@ -691,6 +783,7 @@ import PlatformEngine
     static var isSnapshotting: Bool { false }
     static var recordsDiagnostics: Bool { true }
     static var isQuiet: Bool { false }
+    static var stillFrames: Bool { false }
     static func prepareQuietLaunch() {}
 }
 #endif

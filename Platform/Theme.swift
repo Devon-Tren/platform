@@ -12,57 +12,77 @@ extension Color {
     }
 }
 
-/// Near-black with a faint lavender cast; lavender only marks focus, selection and the one main
-/// action on screen. Flat: no gradients or glows. Mint and rose are for pass/fail, orchid for
-/// warnings. Never gold.
+/// Every colour the app draws with comes from the live theme (`ThemeStore`, Settings › Appearance): dark slate islands,
+/// spruce for structure, sea grass for focus and the main action by default. Surfaces are flat; the only gradients are
+/// the moving ones that mark work in progress (the thinking shimmer, the composer's travelling edge). Never gold.
 ///
 /// The system accent colour is the user's choice (it can be blue), and macOS ignores an app's
 /// AccentColor when the user picked one. So checkboxes, pickers, spinners, tabs and dialogs here
 /// are drawn by the app instead of AppKit, and the window chrome is painted to match.
+@MainActor
 enum Palette {
-    /// Title bar, activity bar and status bar: the blackest layer.
-    static let chrome = Color(hex: 0x050507)
-    /// The main editor/chat area.
-    static let base = Color(hex: 0x08080B)
-    /// Side bar.
-    static let raised = Color(hex: 0x0B0A0F)
-    static let card = Color(hex: 0x111017)
+    private static var theme: ThemePalette { ThemeStore.shared.palette }
+
+    /// The window behind the islands: title bar and the team rail.
+    static var chrome: Color { theme.chrome }
+    /// The islands: the main editor/chat area and the side bar.
+    static var base: Color { theme.base }
+    static var raised: Color { theme.raised }
+    static var card: Color { theme.card }
     /// Inset surfaces: code blocks and command output.
-    static let well = Color(hex: 0x0C0B10)
-    static let cardHover = Color(hex: 0x18161F)
+    static var well: Color { theme.well }
+    static var cardHover: Color { theme.cardHover }
     /// Dividers inside a surface: barely there.
-    static let hairline = Color(hex: 0xB9A5FF, opacity: 0.075)
-    /// Structural lavender lines: the side panel's edge, cards and the composer at rest.
-    static let edge = Color(hex: 0xB9A5FF, opacity: 0.17)
-    /// Borders and text of the black buttons, and small labels that shouldn't glare.
-    static let lavenderGray = Color(hex: 0xA59FC2)
+    static var hairline: Color { theme.hairline }
+    /// Structural lines: cards and the composer at rest.
+    static var edge: Color { theme.edge }
+    /// The structure colour itself (spruce by default): an edge that should be seen.
+    static var structure: Color { theme.structure }
+    /// Fill behind the selected row or tab.
+    static var selection: Color { theme.selection }
+    /// Small labels and secondary text that shouldn't glare.
+    static var sage: Color { theme.sage }
 
-    static let accent = Color(hex: 0xB9A5FF)
-    static let accentBright = Color(hex: 0xDCD0FF)
-    static let accentDeep = Color(hex: 0x9479F5)
-    /// Fill behind selected rows, tabs and highlighted cards.
-    static let accentWash = Color(hex: 0xB9A5FF, opacity: 0.11)
-    /// Text and icons drawn on a lavender fill.
-    static let onAccent = Color(hex: 0x1A1430)
+    static var accent: Color { theme.accent }
+    static var accentBright: Color { theme.accentBright }
+    static var accentDeep: Color { theme.accentDeep }
+    /// A faint wash of the accent behind highlighted cards.
+    static var accentWash: Color { theme.accentWash }
+    /// Text and icons drawn on an accent fill.
+    static var onAccent: Color { theme.onAccent }
 
-    static let text = Color(hex: 0xECE9F6)
+    static var text: Color { theme.text }
     /// Body copy that sits under a title: softer than `text` so long replies don't glare.
-    static let textSoft = Color(hex: 0xCAC5DC)
-    static let textMuted = Color(hex: 0x9791B0)
-    static let textFaint = Color(hex: 0x7A7492)   // 4.5:1 on the base, still well under textMuted
+    static var textSoft: Color { theme.textSoft }
+    static var textMuted: Color { theme.textMuted }
+    /// At least 4.5:1 on a card whatever the theme.
+    static var textFaint: Color { theme.textFaint }
 
-    static let pass = Color(hex: 0x6CC79A)
-    static let fail = Color(hex: 0xEE6E7E)
-    static let warn = Color(hex: 0xE59ACB)
-    /// Information: reports, charts, links, and a file changed in the working tree (VS Code colours these blue-ish).
-    static let sky = Color(hex: 0x89B4FA)
-    /// The status bar's place block at its left end, like VS Code's remote indicator: the one solid fill in the chrome.
-    static let statusBlock = Color(hex: 0x6E58D6)
+    nonisolated static let pass = Color(hex: 0x8EDDB0)
+    nonisolated static let fail = Color(hex: 0xEE8A84)
+    /// Waiting on you, and warnings: apricot, never gold.
+    nonisolated static let warn = Color(hex: 0xF2BB8C)
+    /// Information: reports, charts, links, and a file changed in the working tree.
+    nonisolated static let sky = Color(hex: 0x92BEEE)
 
-    static let mono = Font.system(size: 12, design: .monospaced)
-    static let monoSmall = Font.system(size: 11, design: .monospaced)
+    nonisolated static let mono = Font.system(size: 12, design: .monospaced)
+    nonisolated static let monoSmall = Font.system(size: 11, design: .monospaced)
 
-    static let baseNS = NSColor(srgbRed: 0x05 / 255, green: 0x05 / 255, blue: 0x07 / 255, alpha: 1)
+    static var baseNS: NSColor { theme.chromeNS }
+
+    /// Each AI's own soft colour, the same everywhere: its badge in the team rail, its avatar in the chat.
+    static func agent(_ provider: AgentProvider?) -> Color {
+        guard let provider else { return accent }
+        switch provider {
+        case .claude: return Color(hex: 0xC9B6F2)
+        case .codex: return Color(hex: 0x9DB8F5)
+        case .kimi: return Color(hex: 0xEBA9C8)
+        default:
+            let others: [UInt32] = [0xA9DCC9, 0xE9C6A0, 0xB9C8D8, 0xD9B3E6, 0xA8D3EC]
+            let sum = provider.rawValue.unicodeScalars.reduce(0) { $0 + Int($1.value) }
+            return Color(hex: others[sum % others.count])
+        }
+    }
 
     static func color(for status: TaskStatus) -> Color {
         switch status {
@@ -109,7 +129,7 @@ struct InputFieldModifier: ViewModifier {
     }
 }
 
-/// A multi-line editor that matches `inputField()`: no scroller, lavender border while focused.
+/// A multi-line editor that matches `inputField()`: no scroller, accent border while focused.
 struct EditorBox: View {
     @Binding var text: String
     var height: CGFloat = 100
@@ -135,13 +155,13 @@ extension View {
     func card(padding: CGFloat = 14, tint: Color? = nil) -> some View { modifier(CardModifier(padding: padding, tint: tint)) }
     func inputField() -> some View { modifier(InputFieldModifier()) }
     func sectionLabel() -> some View {
-        self.font(.system(size: 10.5, weight: .semibold)).tracking(0.7).textCase(.uppercase).foregroundStyle(Palette.lavenderGray.opacity(0.75))
+        self.font(.system(size: 10.5, weight: .semibold)).tracking(0.7).textCase(.uppercase).foregroundStyle(Palette.sage.opacity(0.75))
     }
 }
 
 // MARK: - Button styles
 
-/// The main action: black with a lavender-gray outline and text. Brightens on hover; no glow.
+/// The main action: filled with the accent, dark ink on it. One per view; brightens on hover, no glow.
 struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { Styled(configuration: configuration) }
 
@@ -150,23 +170,22 @@ struct PrimaryButtonStyle: ButtonStyle {
         @Environment(\.isEnabled) private var enabled
         @State private var hovered = false
         var body: some View {
-            let active = enabled && (hovered || configuration.isPressed)
+            let fill = !enabled ? Palette.card : configuration.isPressed ? Palette.accentDeep : hovered ? Palette.accentBright : Palette.accent
             configuration.label
                 .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(enabled ? (active ? Palette.accentBright : Color(hex: 0xD8CEFA)) : Palette.textFaint)
+                .foregroundStyle(enabled ? Palette.onAccent : Palette.textFaint)
                 .padding(.horizontal, 12).padding(.vertical, 5.5)
-                .background(configuration.isPressed ? Palette.chrome : (active ? Color(hex: 0x15131D) : Color(hex: 0x0D0C12)),
-                            in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(enabled ? (active ? Palette.accent.opacity(0.85) : Palette.accent.opacity(0.48)) : Palette.hairline, lineWidth: 1))
-                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .background(fill, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(enabled ? .clear : Palette.hairline, lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 .onHover { hovered = $0 }
-                .animation(.easeOut(duration: 0.1), value: hovered)
+                .animation(.easeOut(duration: 0.12), value: hovered)
         }
     }
 }
 
-/// Everything else: black with a hairline border.
+/// Everything else: a card-coloured button with a quiet border.
 struct SecondaryButtonStyle: ButtonStyle {
     var role: ButtonRole? = nil
     func makeBody(configuration: Configuration) -> some View { Styled(configuration: configuration, destructive: role == .destructive) }
@@ -183,11 +202,11 @@ struct SecondaryButtonStyle: ButtonStyle {
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(tint.opacity(enabled ? 1 : 0.4))
                 .padding(.horizontal, 11).padding(.vertical, 5.5)
-                .background(configuration.isPressed ? Palette.chrome : (active ? Palette.cardHover : Palette.card),
-                            in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(active ? (destructive ? Palette.fail.opacity(0.45) : Palette.lavenderGray.opacity(0.45)) : Palette.lavenderGray.opacity(0.16), lineWidth: 1))
-                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .background(configuration.isPressed ? Palette.well : (active ? Palette.cardHover : Palette.card),
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(active ? (destructive ? Palette.fail.opacity(0.45) : Palette.structure.opacity(0.7)) : Palette.sage.opacity(0.14), lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 .onHover { hovered = $0 }
                 .animation(.easeOut(duration: 0.1), value: hovered)
         }
@@ -207,7 +226,7 @@ struct IconButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .font(.system(size: 13))
-                .foregroundStyle(enabled ? (hovered ? Palette.accentBright : Palette.lavenderGray) : Palette.textFaint.opacity(0.6))
+                .foregroundStyle(enabled ? (hovered ? Palette.accentBright : Palette.sage) : Palette.textFaint.opacity(0.6))
                 .frame(width: size, height: size)
                 .background(configuration.isPressed ? Palette.cardHover : (hovered && enabled ? Palette.card : .clear),
                             in: RoundedRectangle(cornerRadius: 5, style: .continuous))
@@ -238,7 +257,7 @@ struct GhostButtonStyle: ButtonStyle {
     }
 }
 
-/// Sidebar rows: lavender wash when selected, a faint lift on hover.
+/// Sidebar rows: the selection fill when selected, a faint lift on hover.
 struct RowButtonStyle: ButtonStyle {
     var selected: Bool
     var cornerRadius: CGFloat = 8
@@ -251,10 +270,8 @@ struct RowButtonStyle: ButtonStyle {
         @State private var hovered = false
         var body: some View {
             configuration.label
-                .background(selected ? Palette.accentWash : (hovered ? Palette.card.opacity(0.7) : .clear),
+                .background(selected ? Palette.selection : (hovered ? Palette.card.opacity(0.7) : .clear),
                             in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(selected ? Palette.accent.opacity(0.28) : .clear, lineWidth: 1))
                 .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 .onHover { hovered = $0 }
         }
@@ -268,10 +285,10 @@ extension ButtonStyle where Self == SecondaryButtonStyle {
     static var secondaryDestructive: SecondaryButtonStyle { .init(role: .destructive) }
 }
 
-// MARK: - Controls drawn in lavender
+// MARK: - Controls drawn in the theme
 
-/// A checkbox in the app's colours. Used instead of the system one, which follows the user's accent.
-struct LavenderCheckboxStyle: ToggleStyle {
+/// A checkbox in the theme's colours. Used instead of the system one, which follows the user's accent.
+struct ThemedCheckboxStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
             HStack(spacing: 9) {
@@ -294,9 +311,9 @@ struct LavenderCheckboxStyle: ToggleStyle {
     }
 }
 
-extension ToggleStyle where Self == LavenderCheckboxStyle { static var lavender: LavenderCheckboxStyle { .init() } }
+extension ToggleStyle where Self == ThemedCheckboxStyle { static var themed: ThemedCheckboxStyle { .init() } }
 
-/// A spinning lavender arc. The system spinner ignores `.tint` on macOS.
+/// A spinning accent arc. The system spinner ignores `.tint` on macOS.
 struct Spinner: View {
     var size: CGFloat = 12
     var lineWidth: CGFloat? = nil
@@ -315,7 +332,7 @@ struct Spinner: View {
     }
 }
 
-/// A pop-up picker drawn like `inputField()` with a lavender chevron.
+/// A pop-up picker drawn like `inputField()` with an accent chevron.
 struct MenuPicker<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [Value]
@@ -348,7 +365,7 @@ struct MenuPicker<Value: Hashable>: View {
     }
 }
 
-/// A confirmation drawn inside the window, so its buttons are lavender rather than the system accent.
+/// A confirmation drawn inside the window, so its buttons follow the theme rather than the system accent.
 struct ConfirmRequest: Identifiable {
     let id = UUID()
     let title: String
@@ -368,7 +385,7 @@ struct ConfirmOverlay: ViewModifier {
                     Color.black.opacity(0.45).ignoresSafeArea().onTapGesture { request = nil }
                     VStack(alignment: .leading, spacing: 10) {
                         Text(r.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text)
-                        Text(r.message).font(.system(size: 12.5)).foregroundStyle(Palette.lavenderGray)
+                        Text(r.message).font(.system(size: 12.5)).foregroundStyle(Palette.sage)
                             .fixedSize(horizontal: false, vertical: true)
                         HStack(spacing: 10) {
                             Spacer()
@@ -384,7 +401,7 @@ struct ConfirmOverlay: ViewModifier {
                     .padding(20)
                     .frame(width: 380)
                     .background(Palette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.accent.opacity(0.4), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.structure.opacity(0.8), lineWidth: 1))
                     .shadow(color: .black.opacity(0.55), radius: 24, y: 8)
                 }
                 .transition(.opacity)
@@ -398,7 +415,7 @@ extension View {
     func confirmOverlay(_ request: Binding<ConfirmRequest?>) -> some View { modifier(ConfirmOverlay(request: request)) }
 }
 
-/// Paints the hosting window: lavender-gray background and a transparent title bar.
+/// Paints the hosting window: the theme's chrome behind a transparent title bar.
 struct WindowChrome: NSViewRepresentable {
     var hideTitle = false
     func makeNSView(context: Context) -> NSView { ChromeView(hideTitle: hideTitle) }
@@ -495,6 +512,19 @@ enum Format {
         return n.formatted(.number)
     }
     static func time(_ d: Date) -> String { d.formatted(date: .omitted, time: .standard) }
+    /// "3:40 PM", or "Fri 3:40 PM" when it isn't today.
+    static func clock(_ d: Date) -> String {
+        Calendar.current.isDateInToday(d) ? d.formatted(date: .omitted, time: .shortened)
+            : d.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+    }
+    /// "in 40m", "in 3h", "in 2d"; "now" once it's passed.
+    static func relative(_ d: Date, now: Date = Date()) -> String {
+        let s = d.timeIntervalSince(now)
+        if s < 60 { return "now" }
+        if s < 3600 { return "in \(Int(s / 60))m" }
+        if s < 86_400 { return "in \(Int(s / 3600))h" }
+        return "in \(Int((s / 86_400).rounded()))d"
+    }
     /// "now", "5m", "3h", "2d", or a date — for dense lists.
     static func ago(_ d: Date, now: Date = Date()) -> String {
         let s = max(0, now.timeIntervalSince(d))

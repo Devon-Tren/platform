@@ -89,7 +89,7 @@ struct ExplorerSidebar: View {
                 }
                 Spacer()
             }
-            .foregroundStyle(Palette.lavenderGray)
+            .foregroundStyle(Palette.sage)
             .padding(.leading, 8).frame(height: 22)
             if let folder = model.newFileFolder {
                 NewFileField(folder: folder).id(folder)
@@ -163,7 +163,7 @@ private struct FileRow: View {
         let selected = model.activeTab == .file(node.path)
         HStack(spacing: 5) {
             if node.isFolder {
-                Image(systemName: "chevron.right").font(.system(size: 8.5, weight: .bold)).foregroundStyle(Palette.lavenderGray)
+                Image(systemName: "chevron.right").font(.system(size: 8.5, weight: .bold)).foregroundStyle(Palette.sage)
                     .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 12)
                 Image(systemName: open ? "folder" : "folder.fill").font(.system(size: 11))
                     .foregroundStyle(Palette.accent.opacity(open ? 0.9 : 0.75)).frame(width: 16)
@@ -295,7 +295,7 @@ private struct NewFileField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(folder.isEmpty ? "New file at the top of the repository" : "New file in \(folder)/")
-                .font(.system(size: 10.5)).foregroundStyle(Palette.lavenderGray).lineLimit(1).truncationMode(.head)
+                .font(.system(size: 10.5)).foregroundStyle(Palette.sage).lineLimit(1).truncationMode(.head)
                 .padding(.leading, 2)
             field
         }

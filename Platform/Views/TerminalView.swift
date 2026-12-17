@@ -4,7 +4,7 @@ import WebKit
 import PlatformKit
 
 extension TerminalSession.State {
-    var color: Color {
+    @MainActor var color: Color {
         switch self {
         case .running: Palette.accent
         case .exited: Palette.pass

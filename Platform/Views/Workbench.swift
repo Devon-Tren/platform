@@ -32,6 +32,8 @@ struct EditorArea: View {
             ReportCardView()
         case .timeline?:
             PlanTimelineView()
+        case .home?:
+            HomeView()
         case .file(let path)?:
             FileView(path: path).id(path)
         case .chat?, nil:
@@ -83,6 +85,8 @@ struct TabInfo {
             self.init(title: "Report card", icon: .symbol("chart.line.uptrend.xyaxis", Palette.sky))
         case .timeline:
             self.init(title: "Timeline", icon: .symbol("chart.bar.xaxis", Palette.sky))
+        case .home:
+            self.init(title: "Home", icon: .symbol("house", Palette.accent))
         case .file(let path):
             self.init(title: (path as NSString).lastPathComponent, icon: .file(path), detail: path)
         }
@@ -116,11 +120,13 @@ struct TabStrip: View {
         HStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
-                    HStack(spacing: 0) {
+                    HStack(spacing: 3) {
                         ForEach(model.tabs, id: \.self) { tab in
                             TabItem(tab: tab).id(tab)
+                                .transition(.asymmetric(insertion: .scale(scale: 0.92).combined(with: .opacity), removal: .opacity))
                         }
                     }
+                    .animation(.spring(response: 0.3, dampingFraction: 0.85), value: model.tabs)
                 }
                 .scrollIndicators(.never)
                 .onChange(of: model.activeTab) { _, tab in
@@ -143,7 +149,7 @@ struct TabStrip: View {
                     }
                     Button("Close All") { model.closeAllTabs() }
                 } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 12)).foregroundStyle(Palette.lavenderGray)
+                    Image(systemName: "ellipsis").font(.system(size: 12)).foregroundStyle(Palette.sage)
                         .frame(width: 26, height: 24).contentShape(Rectangle())
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -151,8 +157,9 @@ struct TabStrip: View {
             }
             .padding(.horizontal, 6)
         }
-        .frame(height: 34)
-        .background(Palette.chrome)
+        .padding(.leading, 6)
+        .frame(height: 40)
+        .background(Palette.base)
         .overlay(alignment: .bottom) { Rectangle().fill(Palette.hairline).frame(height: 1) }
     }
 }
@@ -171,32 +178,26 @@ private struct TabItem: View {
             Text(info.title)
                 .font(.system(size: 12, weight: active ? .medium : .regular))
                 .italic(preview)
-                .foregroundStyle(active ? Palette.text : Palette.lavenderGray)
+                .foregroundStyle(active ? Palette.text : Palette.sage)
                 .lineLimit(1)
                 .frame(maxWidth: 200, alignment: .leading)
                 .fixedSize(horizontal: true, vertical: false)
             Button { model.closeTab(tab) } label: {
                 Image(systemName: "xmark").font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(hovered ? Palette.text : Palette.lavenderGray)
+                    .foregroundStyle(hovered ? Palette.text : Palette.sage)
                     .frame(width: 16, height: 16)
-                    .background(hovered ? Palette.accentWash : .clear, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    .background(hovered ? Palette.cardHover : .clear, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .opacity(active || hovered ? 1 : 0)
             .help("Close")
         }
-        .padding(.leading, 11).padding(.trailing, 7)
-        .frame(height: 34)
-        .background(active ? Palette.base : (hovered ? Palette.raised : Palette.chrome))
-        .overlay(alignment: .top) {
-            if active { Rectangle().fill(Palette.accent).frame(height: 1.5) }
-        }
-        .overlay(alignment: .bottom) {
-            // The tab in front joins the editor below it.
-            if active { Rectangle().fill(Palette.base).frame(height: 1).offset(y: 1) }
-        }
-        .overlay(alignment: .trailing) { Rectangle().fill(Palette.hairline).frame(width: 1) }
+        .padding(.leading, 10).padding(.trailing, 5)
+        .frame(height: 28)
+        .background(active ? Palette.selection : (hovered ? Palette.card.opacity(0.7) : .clear),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .animation(.easeOut(duration: 0.12), value: hovered)
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
         .onTapGesture { model.open(tab) }
@@ -220,7 +221,7 @@ private struct TabItem: View {
 
 /// A small outlined chip for header actions ("Chat", "Ask").
 struct HeaderChipStyle: ButtonStyle {
-    var tint: Color = Palette.lavenderGray
+    var tint: Color = Palette.sage
     func makeBody(configuration: Configuration) -> some View { Styled(configuration: configuration, tint: tint) }
     private struct Styled: View {
         let configuration: Configuration
@@ -242,30 +243,34 @@ struct HeaderChipStyle: ButtonStyle {
 
 // MARK: - Chat panel
 
-/// The line between the tabs and the chat: drag it to make the chat wider or narrower.
+/// The gap between the tabs' island and the chat's: drag it to make the chat wider or narrower. A short bar shows in
+/// the gap while the pointer is over it.
 struct PanelResizer: View {
     @Environment(AppModel.self) private var model
     @State private var start: Double?
     @State private var hovered = false
 
     var body: some View {
-        Rectangle()
-            .fill(hovered || start != nil ? Palette.accent.opacity(0.6) : Palette.edge)
-            .frame(width: 1)
+        Color.clear
+            .frame(width: ContentView.gap)
             .overlay {
-                Color.clear.frame(width: 7).contentShape(Rectangle())
-                    .onHover { inside in
-                        hovered = inside
-                        if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
-                    }
-                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                        .onChanged { value in
-                            let from = start ?? model.chatPanelWidth
-                            if start == nil { start = from }
-                            model.chatPanelWidth = min(760, max(340, from - value.translation.width))
-                        }
-                        .onEnded { _ in start = nil })
+                Capsule().fill(start != nil ? Palette.accent : Palette.structure)
+                    .frame(width: 3, height: 36)
+                    .opacity(hovered || start != nil ? 1 : 0)
+                    .animation(.easeOut(duration: 0.15), value: hovered)
             }
+            .contentShape(Rectangle())
+            .onHover { inside in
+                hovered = inside
+                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+            }
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { value in
+                    let from = start ?? model.chatPanelWidth
+                    if start == nil { start = from }
+                    model.chatPanelWidth = min(760, max(340, from - value.translation.width))
+                }
+                .onEnded { _ in start = nil })
             .zIndex(1)
     }
 }

@@ -115,20 +115,30 @@ enum Syntax {
 
     enum Role { case plain, keyword, constant, string, number, type, function, attribute, comment, tag, key, heading, punctuation }
 
-    static func color(_ role: Role) -> Color {
+    /// The theme's own inks, read on the main actor and handed to highlighting that runs off it.
+    struct Ink: Sendable {
+        var plain: Color
+        var comment: Color
+        var punctuation: Color
+        @MainActor static var current: Ink {
+            Ink(plain: Palette.textSoft, comment: Palette.textFaint.opacity(0.85), punctuation: Palette.textMuted)
+        }
+    }
+
+    static func color(_ role: Role, ink: Ink) -> Color {
         switch role {
-        case .plain: Palette.textSoft
+        case .plain: ink.plain
         case .keyword: Color(hex: 0xCBA6F7)
         case .constant, .number: Color(hex: 0xFAB387)
         case .string: Color(hex: 0xA6E3A1)
         case .type: Color(hex: 0x89DCEB)
         case .function: Color(hex: 0x89B4FA)
         case .attribute: Color(hex: 0xF5C2E7)
-        case .comment: Color(hex: 0x6E6A88)
+        case .comment: ink.comment
         case .tag: Color(hex: 0xCBA6F7)
         case .key: Color(hex: 0x89B4FA)
         case .heading: Color(hex: 0xCBA6F7)
-        case .punctuation: Color(hex: 0x9C97B8)
+        case .punctuation: ink.punctuation
         }
     }
 
@@ -160,13 +170,13 @@ enum Syntax {
     ]
 
     /// One coloured line per line of `text`.
-    static func lines(_ text: String, family: Family) -> [AttributedString] {
-        var scanner = Scanner(family: family)
+    static func lines(_ text: String, family: Family, ink: Ink) -> [AttributedString] {
+        var scanner = Scanner(family: family, ink: ink)
         return text.split(separator: "\n", omittingEmptySubsequences: false).map { scanner.line(String($0)) }
     }
 
     /// The whole text coloured, for code blocks in replies.
-    static func highlight(_ code: String, language: String) -> AttributedString {
+    @MainActor static func highlight(_ code: String, language: String) -> AttributedString {
         let family = family(forFence: language)
         guard family != .plain, code.count < 60_000 else {
             var plain = AttributedString(code)
@@ -174,7 +184,7 @@ enum Syntax {
             return plain
         }
         var out = AttributedString()
-        for (i, line) in lines(code, family: family).enumerated() {
+        for (i, line) in lines(code, family: family, ink: .current).enumerated() {
             if i > 0 { out.append(AttributedString("\n")) }
             out.append(line)
         }
@@ -199,12 +209,13 @@ enum Syntax {
     /// Scans line by line, remembering an open block comment or multi-line string.
     struct Scanner {
         let family: Family
+        let ink: Ink
         private var inBlockComment = false
         private var openString: String?
         /// Inside a fenced block of a Markdown file.
         private var inFence = false
 
-        init(family: Family) { self.family = family }
+        init(family: Family, ink: Ink) { self.family = family; self.ink = ink }
 
         mutating func line(_ line: String) -> AttributedString {
             var runs: [(String, Role)] = []
@@ -218,7 +229,7 @@ enum Syntax {
             var out = AttributedString()
             for (text, role) in runs where !text.isEmpty {
                 var piece = AttributedString(text)
-                piece.foregroundColor = Syntax.color(role)
+                piece.foregroundColor = Syntax.color(role, ink: ink)
                 out.append(piece)
             }
             return out

@@ -132,6 +132,8 @@ struct ArtifactView: View {
                 .background(Palette.base)
             }
             .id(artifact.id)
+            // A new version cross-fades in over the one before.
+            .transition(.opacity.animation(.easeInOut(duration: 0.35)))
         } else {
             VStack(spacing: 10) {
                 Image(systemName: "square.on.square").font(.system(size: 28, weight: .light)).foregroundStyle(Palette.textFaint)
@@ -179,7 +181,7 @@ struct ArtifactView: View {
                 }
                 Button { showSource.toggle() } label: {
                     Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 11.5))
-                        .foregroundStyle(showSource ? Palette.accentBright : Palette.lavenderGray)
+                        .foregroundStyle(showSource ? Palette.accentBright : Palette.sage)
                 }
                 .buttonStyle(IconButtonStyle(size: 26)).help(showSource ? "Show the preview" : "Show the source")
                 Button { copy(artifact.source) } label: { Image(systemName: "doc.on.doc").font(.system(size: 11.5)) }
@@ -212,7 +214,7 @@ struct ArtifactView: View {
             }
             .buttonStyle(.plain)
             .font(.system(size: 10.5, weight: .semibold))
-            .foregroundStyle(Palette.lavenderGray)
+            .foregroundStyle(Palette.sage)
             .padding(.horizontal, 6).frame(height: 18)
             .background(Palette.card, in: Capsule())
             .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))

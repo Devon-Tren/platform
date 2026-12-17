@@ -901,12 +901,13 @@ enum MermaidParser {
 
 // MARK: - Drawing
 
+@MainActor
 enum DiagramStyle {
-    static let nodeFill = Color(hex: 0x14121B)
-    static let nodeStroke = Palette.accent.opacity(0.55)
-    static let edge = Palette.lavenderGray.opacity(0.75)
-    static let groupFill = Palette.accent.opacity(0.03)
-    static let groupStroke = Palette.edge
+    static var nodeFill: Color { Palette.card }
+    static var nodeStroke: Color { Palette.accent.opacity(0.55) }
+    static var edge: Color { Palette.sage.opacity(0.75) }
+    static var groupFill: Color { Palette.accent.opacity(0.03) }
+    static var groupStroke: Color { Palette.edge }
 }
 
 struct NodeOutline: Shape {
@@ -987,12 +988,12 @@ struct FlowDiagramView: View {
     @ViewBuilder private func nodeView(_ node: FlowGraph.Node) -> some View {
         switch node.shape {
         case .start:
-            Circle().fill(Palette.lavenderGray)
+            Circle().fill(Palette.sage)
         case .end:
-            Circle().strokeBorder(Palette.lavenderGray, lineWidth: 1.5).overlay(Circle().fill(Palette.lavenderGray).padding(4))
+            Circle().strokeBorder(Palette.sage, lineWidth: 1.5).overlay(Circle().fill(Palette.sage).padding(4))
         default:
             ZStack {
-                NodeOutline(kind: node.shape).fill(node.shape == .diamond ? Color(hex: 0x1B1726) : DiagramStyle.nodeFill)
+                NodeOutline(kind: node.shape).fill(node.shape == .diamond ? Palette.cardHover : DiagramStyle.nodeFill)
                 NodeOutline(kind: node.shape).stroke(DiagramStyle.nodeStroke, lineWidth: 1.2)
                 if node.shape == .subroutine {
                     HStack { Rectangle().fill(DiagramStyle.nodeStroke).frame(width: 1); Spacer(); Rectangle().fill(DiagramStyle.nodeStroke).frame(width: 1) }
@@ -1064,16 +1065,16 @@ struct FlowDiagramView: View {
             p.addLine(to: CGPoint(x: back.x + normal.dx * 4.5, y: back.y + normal.dy * 4.5))
             p.addLine(to: CGPoint(x: back.x - normal.dx * 4.5, y: back.y - normal.dy * 4.5))
             p.closeSubpath()
-            context.fill(p, with: .color(Palette.lavenderGray))
+            context.fill(p, with: .color(Palette.sage))
         case .cross:
             let c = CGPoint(x: tip.x - d.dx * 6, y: tip.y - d.dy * 6)
             var p = Path()
             p.move(to: CGPoint(x: c.x - 4, y: c.y - 4)); p.addLine(to: CGPoint(x: c.x + 4, y: c.y + 4))
             p.move(to: CGPoint(x: c.x + 4, y: c.y - 4)); p.addLine(to: CGPoint(x: c.x - 4, y: c.y + 4))
-            context.stroke(p, with: .color(Palette.lavenderGray), lineWidth: 1.5)
+            context.stroke(p, with: .color(Palette.sage), lineWidth: 1.5)
         case .circle:
             let c = CGPoint(x: tip.x - d.dx * 4.5, y: tip.y - d.dy * 4.5)
-            context.fill(Path(ellipseIn: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8)), with: .color(Palette.lavenderGray))
+            context.fill(Path(ellipseIn: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8)), with: .color(Palette.sage))
         }
     }
 }
@@ -1225,7 +1226,7 @@ struct SequenceDiagramView: View {
         ZStack(alignment: .topLeading) {
             ForEach(Array(layout.blocks.enumerated()), id: \.offset) { _, block in
                 RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.accent.opacity(0.025))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.lavenderGray.opacity(0.22), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.sage.opacity(0.22), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
                     .frame(width: block.frame.width, height: block.frame.height)
                     .position(x: block.frame.midX, y: block.frame.midY)
                 HStack(spacing: 6) {
@@ -1240,7 +1241,7 @@ struct SequenceDiagramView: View {
                         p.move(to: CGPoint(x: block.frame.minX, y: divider.y))
                         p.addLine(to: CGPoint(x: block.frame.maxX, y: divider.y))
                     }
-                    .stroke(Palette.lavenderGray.opacity(0.22), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                    .stroke(Palette.sage.opacity(0.22), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
                     Text(divider.label.isEmpty ? "else" : "[\(divider.label)]").font(.system(size: 11)).foregroundStyle(Palette.textMuted).lineLimit(1)
                         .frame(width: block.frame.width - 16, alignment: .leading)
                         .position(x: block.frame.midX, y: divider.y + 12)
@@ -1251,7 +1252,7 @@ struct SequenceDiagramView: View {
                     var line = Path()
                     line.move(to: CGPoint(x: x, y: layout.boxes[i].maxY))
                     line.addLine(to: CGPoint(x: x, y: layout.lifelineEnd))
-                    context.stroke(line, with: .color(Palette.lavenderGray.opacity(0.22)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    context.stroke(line, with: .color(Palette.sage.opacity(0.22)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
                 }
                 for row in layout.rows { draw(row, in: &context) }
             }
@@ -1327,19 +1328,19 @@ struct SequenceDiagramView: View {
             p.addLine(to: CGPoint(x: tip.x - dx * 9, y: tip.y - 4.5))
             p.addLine(to: CGPoint(x: tip.x - dx * 9, y: tip.y + 4.5))
             p.closeSubpath()
-            context.fill(p, with: .color(Palette.lavenderGray))
+            context.fill(p, with: .color(Palette.sage))
         case .async:
             var p = Path()
             p.move(to: CGPoint(x: tip.x - dx * 9, y: tip.y - 5))
             p.addLine(to: tip)
             p.addLine(to: CGPoint(x: tip.x - dx * 9, y: tip.y + 5))
-            context.stroke(p, with: .color(Palette.lavenderGray), lineWidth: 1.4)
+            context.stroke(p, with: .color(Palette.sage), lineWidth: 1.4)
         case .cross:
             let c = CGPoint(x: tip.x - dx * 6, y: tip.y)
             var p = Path()
             p.move(to: CGPoint(x: c.x - 4, y: c.y - 4)); p.addLine(to: CGPoint(x: c.x + 4, y: c.y + 4))
             p.move(to: CGPoint(x: c.x + 4, y: c.y - 4)); p.addLine(to: CGPoint(x: c.x - 4, y: c.y + 4))
-            context.stroke(p, with: .color(Palette.lavenderGray), lineWidth: 1.5)
+            context.stroke(p, with: .color(Palette.sage), lineWidth: 1.5)
         }
     }
 }

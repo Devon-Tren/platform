@@ -94,6 +94,9 @@ struct DevicePreview: View {
     let title: String
     /// The colour at the top of the page, for the status bar to sit on; black until the page has loaded.
     @State private var top: NSColor?
+    /// The device settles in when it first shows (and when you pick another one).
+    @State private var arrived = DebugSnapshots.stillFrames
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
@@ -101,6 +104,9 @@ struct DevicePreview: View {
             let scale = max(0.2, min(1, (geo.size.width - 48) / outer.width, (geo.size.height - 70) / outer.height))
             VStack(spacing: 12) {
                 frame(scale)
+                    .scaleEffect(arrived || reduceMotion ? 1 : 0.95)
+                    .opacity(arrived ? 1 : 0)
+                    .onAppear { withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) { arrived = true } }
                 Text("\(device.label) · \(Int(device.screen.width)) × \(Int(device.screen.height)) · \(Int((scale * 100).rounded()))%")
                     .font(.system(size: 10.5)).foregroundStyle(Palette.textFaint).monospacedDigit()
             }
@@ -137,9 +143,9 @@ struct DevicePreview: View {
         let outerRadius: CGFloat = phone ? 64 : 34
         let screenRadius: CGFloat = phone ? 51 : 18
         return ZStack {
-            RoundedRectangle(cornerRadius: outerRadius * s, style: .continuous).fill(Color(hex: 0x141318))
+            RoundedRectangle(cornerRadius: outerRadius * s, style: .continuous).fill(Color(hex: 0x12171C))
             RoundedRectangle(cornerRadius: outerRadius * s, style: .continuous)
-                .strokeBorder(Color(hex: 0x2E2C37), lineWidth: max(1, 2.5 * s))
+                .strokeBorder(Color(hex: 0x2C3640), lineWidth: max(1, 2.5 * s))
             VStack(spacing: 0) {
                 statusBar(s, phone: phone).frame(height: device.bar * s)
                 page(s)
@@ -181,7 +187,7 @@ struct DevicePreview: View {
         VStack(spacing: 0) {
             HStack(spacing: 8 * s) {
                 HStack(spacing: 8 * s) {
-                    ForEach(0..<3, id: \.self) { _ in Circle().fill(Color(hex: 0x45434E)).frame(width: 12 * s, height: 12 * s) }
+                    ForEach(0..<3, id: \.self) { _ in Circle().fill(Color(hex: 0x3A4651)).frame(width: 12 * s, height: 12 * s) }
                 }
                 if device == .browser {
                     Image(systemName: "chevron.left").padding(.leading, 10 * s)
@@ -193,7 +199,7 @@ struct DevicePreview: View {
                     .font(.system(size: 12 * s))
                     .padding(.horizontal, 10 * s)
                     .frame(maxWidth: 520 * s, minHeight: 26 * s)
-                    .background(Color(hex: 0x14131A), in: RoundedRectangle(cornerRadius: 7 * s, style: .continuous))
+                    .background(Color(hex: 0x151A1F), in: RoundedRectangle(cornerRadius: 7 * s, style: .continuous))
                     .frame(maxWidth: .infinity)
                     Spacer().frame(width: 60 * s)
                 } else {
@@ -201,7 +207,7 @@ struct DevicePreview: View {
                 }
             }
             .font(.system(size: 13 * s, weight: .medium))
-            .foregroundStyle(Palette.lavenderGray)
+            .foregroundStyle(Palette.sage)
             .padding(.horizontal, 12 * s)
             .frame(height: device.bar * s)
             .frame(maxWidth: .infinity)
@@ -211,13 +217,13 @@ struct DevicePreview: View {
                         .padding(.horizontal, 90 * s)
                 }
             }
-            .background(Color(hex: 0x1D1C23))
+            .background(Color(hex: 0x1E262E))
             .overlay(alignment: .bottom) { Rectangle().fill(Color.black.opacity(0.6)).frame(height: 1) }
             page(s).background(screenColor)
         }
         .frame(width: device.outer.width * s, height: device.outer.height * s)
         .clipShape(RoundedRectangle(cornerRadius: 11 * s, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 11 * s, style: .continuous).strokeBorder(Color(hex: 0x36343F), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 11 * s, style: .continuous).strokeBorder(Color(hex: 0x2C3843), lineWidth: 1))
     }
 }
 
@@ -237,7 +243,7 @@ struct DevicePicker: View {
                 Image(systemName: device.icon).font(.system(size: 12))
                 Image(systemName: "chevron.down").font(.system(size: 7.5, weight: .bold))
             }
-            .foregroundStyle(device == .fill ? Palette.lavenderGray : Palette.accentBright)
+            .foregroundStyle(device == .fill ? Palette.sage : Palette.accentBright)
             .frame(width: 38, height: 26).contentShape(Rectangle())
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()

@@ -14,7 +14,7 @@ struct ChipLabel: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            if let symbol { Image(systemName: symbol).font(.system(size: 10.5, weight: .medium)).foregroundStyle(Palette.lavenderGray) }
+            if let symbol { Image(systemName: symbol).font(.system(size: 10.5, weight: .medium)).foregroundStyle(Palette.sage) }
             if !text.isEmpty {
                 Text(text).font(.system(size: 12, weight: .medium)).foregroundStyle(hovered ? Palette.text : tint).lineLimit(1)
             }
@@ -191,7 +191,7 @@ struct DelegationPanel: View {
                     Toggle("Route by kind", isOn: Binding(get: { routing.enabled }, set: { on in
                         var r = routing; r.enabled = on; model.saveRouting(r)
                     }))
-                    .toggleStyle(.lavender).fixedSize()
+                    .toggleStyle(.themed).fixedSize()
                 }
                 VStack(spacing: 0) {
                     HStack {
@@ -337,7 +337,7 @@ struct DelegationPanel: View {
                             Toggle("Second read", isOn: Binding(get: { autopilot.secondReads }, set: { v in
                                 var a = autopilot; a.secondReads = v; model.saveAutopilot(a)
                             }))
-                            .toggleStyle(.lavender).fixedSize()
+                            .toggleStyle(.themed).fixedSize()
                         }
                     }
                 }
@@ -391,7 +391,7 @@ struct DelegationPanel: View {
         Toggle(title, isOn: Binding(get: { autopilot[keyPath: key] }, set: { v in
             var a = autopilot; a[keyPath: key] = v; model.saveAutopilot(a)
         }))
-        .toggleStyle(.lavender)
+        .toggleStyle(.themed)
     }
 }
 

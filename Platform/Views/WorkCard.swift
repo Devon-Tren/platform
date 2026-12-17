@@ -48,11 +48,15 @@ struct WorkCard: View {
         let state = Self.state(tasks)
         return HStack(spacing: 8) {
             Group {
-                if state.working { Spinner(size: 11) } else {
+                if state.working { Spinner(size: 11) } else if tasks.allSatisfy({ $0.status == .merged }) {
+                    DrawnCheck(color: Palette.pass, size: 11, lineWidth: 1.9)
+                } else {
                     Image(systemName: state.symbol).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(state.color)
+                        .transition(.tickIn)
                 }
             }
             .frame(width: 14)
+            .animation(.spring(response: 0.32, dampingFraction: 0.7), value: state.label)
             Text(tasks.count == 1 ? "Small job" : "Plan · \(tasks.count) tasks").font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Palette.text)
             Text(state.label).font(.system(size: 11.5)).foregroundStyle(state.color).lineLimit(1)
@@ -68,7 +72,7 @@ struct WorkCard: View {
     private func borderColor(_ tasks: [AgentTask]) -> Color {
         if tasks.contains(where: { $0.status == .failed }) { return Palette.fail.opacity(0.45) }
         if tasks.contains(where: { $0.status == .readyToMerge }) { return Palette.accent.opacity(0.55) }
-        return Palette.lavenderGray.opacity(0.22)
+        return Palette.sage.opacity(0.22)
     }
 
     struct State {
@@ -149,11 +153,37 @@ private struct TaskWork: View {
 
     private var phaseLine: some View {
         let phase = Self.phase(task, model: model)
+        let checks = task.status == .verifying ? model.verificationProgress[task.id] ?? [] : []
         return HStack(spacing: 6) {
-            if task.status.isActive { Spinner(size: 9) } else {
+            if task.status == .merged {
+                // The tick draws itself in as the change lands.
+                DrawnCheck(color: Palette.pass, size: 10, lineWidth: 1.7).frame(width: 12)
+            } else if task.status.isActive {
+                Spinner(size: 9)
+            } else {
                 Image(systemName: phase.symbol).font(.system(size: 9.5, weight: .bold)).foregroundStyle(phase.color)
+                    .transition(.tickIn)
+            }
+            if !checks.isEmpty {
+                HStack(spacing: 3) {
+                    ForEach(checks) { result in
+                        Group {
+                            if result.passed {
+                                DrawnCheck(size: 7.5, lineWidth: 1.5).frame(width: 12, height: 12)
+                                    .background(Palette.pass.opacity(0.14), in: Circle())
+                            } else {
+                                Image(systemName: "xmark").font(.system(size: 6, weight: .heavy)).foregroundStyle(Palette.fail)
+                                    .frame(width: 12, height: 12).background(Palette.fail.opacity(0.14), in: Circle())
+                            }
+                        }
+                        .help(result.commandID)
+                        .transition(.tickIn)
+                    }
+                }
+                .animation(.spring(response: 0.32, dampingFraction: 0.62), value: checks.count)
             }
             Text(phase.text).font(.system(size: 12)).foregroundStyle(phase.color).lineLimit(2)
+                .shimmer(task.status.isActive)
             if !task.changedFiles.isEmpty, task.candidateCommit != nil {
                 Text("· \(task.changedFiles.count) file\(task.changedFiles.count == 1 ? "" : "s")")
                     .font(.system(size: 12)).foregroundStyle(Palette.textFaint)
@@ -261,7 +291,7 @@ private struct InlineDiff: View {
                 HStack(spacing: 7) {
                     Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0))
                         .foregroundStyle(Palette.textFaint)
-                    Text("Changes").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Palette.lavenderGray)
+                    Text("Changes").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Palette.sage)
                     if let diff {
                         let counts = Self.counts(diff.unified)
                         Text("+\(counts.added)").font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(Palette.pass)
@@ -398,7 +428,7 @@ struct DisclosureLine<Content: View>: View {
                     Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0))
                     Text(title).font(.system(size: 11.5, weight: .medium))
                 }
-                .foregroundStyle(Palette.lavenderGray)
+                .foregroundStyle(Palette.sage)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -433,7 +463,7 @@ struct ArtifactCard: View {
                 }
                 Spacer(minLength: 8)
                 Image(systemName: showing ? "eye" : "arrow.up.right.square").font(.system(size: 12))
-                    .foregroundStyle(showing ? Palette.accent : Palette.lavenderGray)
+                    .foregroundStyle(showing ? Palette.accent : Palette.sage)
             }
             .padding(10)
             .background(hovered ? Palette.cardHover : Palette.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))

@@ -54,11 +54,11 @@ struct ChartSpec: Hashable {
     }
 }
 
-/// Six categorical hues, lavender first, checked for colour-blind separation and 3:1 contrast on
-/// Platform's dark surface. Assigned in this order and never cycled: more series fold into "Other".
+/// Six categorical hues, checked for colour-blind separation and at least 3:1 contrast on every surface the default
+/// theme draws (islands and cards). Assigned in this order and never cycled: more series fold into "Other".
 enum ChartPalette {
     static let colors: [Color] = [0x9887EF, 0x00A888, 0xE76624, 0x338CED, 0xE24D8B, 0x7FA834].map { Color(hex: $0) }
-    static let other = Color(hex: 0x6B6780)
+    static let other = Color(hex: 0x7A8A90)
 }
 
 struct ChartBlock: View {

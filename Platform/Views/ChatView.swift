@@ -134,12 +134,12 @@ struct ChatHeader: View {
             if !inPanel { HStack(spacing: 6) {
                 Image(systemName: model.hasRepository ? "arrow.triangle.branch" : "bubble.left.and.bubble.right")
                     .font(.system(size: 10, weight: .medium)).foregroundStyle(Palette.accent)
-                Text(model.repositoryName ?? "General").font(.system(size: 12)).foregroundStyle(Palette.lavenderGray)
+                Text(model.repositoryName ?? "General").font(.system(size: 12)).foregroundStyle(Palette.sage)
                     .lineLimit(1)
                 if let folder {
                     crumbDivider
                     Button { model.selection = .project(folder.id) } label: {
-                        Text(folder.name).font(.system(size: 12)).foregroundStyle(Palette.lavenderGray).lineLimit(1)
+                        Text(folder.name).font(.system(size: 12)).foregroundStyle(Palette.sage).lineLimit(1)
                     }
                     .buttonStyle(.plain)
                     .help("Open project")
@@ -176,7 +176,7 @@ struct ChatHeader: View {
                 Button { model.newChat(in: thread.folderID) } label: { Image(systemName: "square.and.pencil").font(.system(size: 12)) }
                     .buttonStyle(IconButtonStyle(size: 24)).help("New chat (⌘N)")
                 Menu { menu(thread) } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 13)).foregroundStyle(Palette.lavenderGray)
+                    Image(systemName: "ellipsis").font(.system(size: 13)).foregroundStyle(Palette.sage)
                         .frame(width: 26, height: 24).contentShape(Rectangle())
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -208,7 +208,7 @@ struct ChatHeader: View {
                     ForEach(Array(ais.enumerated()), id: \.offset) { _, ai in
                         HStack(spacing: 5) {
                             ProviderAvatar(provider: ai.provider, size: 16)
-                            Text(model.modelLabel(ai)).font(.system(size: 11.5)).foregroundStyle(Palette.lavenderGray).lineLimit(1)
+                            Text(model.modelLabel(ai)).font(.system(size: 11.5)).foregroundStyle(Palette.sage).lineLimit(1)
                         }
                         .help("\(ai.provider.displayName) · \(model.modelLabel(ai))")
                     }
@@ -261,12 +261,12 @@ struct ChatHeader: View {
     }
 }
 
-/// Small icon + number pairs in headers: lavender-gray so they inform without glare.
+/// Small icon + number pairs in headers: sage so they inform without glare.
 struct DetailLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 4) {
             configuration.icon.font(.system(size: 10.5)).foregroundStyle(Palette.textFaint)
-            configuration.title.font(.system(size: 11.5)).monospacedDigit().foregroundStyle(Palette.lavenderGray)
+            configuration.title.font(.system(size: 11.5)).monospacedDigit().foregroundStyle(Palette.sage)
         }
     }
 }
@@ -279,11 +279,11 @@ struct ProviderAvatar: View {
 
     var body: some View {
         Text(monogram)
-            .font(.system(size: size * 0.4, weight: .bold, design: .monospaced))
+            .font(.system(size: size * 0.37, weight: .semibold, design: .rounded))
             .foregroundStyle(tint)
             .frame(width: size, height: size)
-            .background(Palette.card, in: RoundedRectangle(cornerRadius: size * 0.27, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: size * 0.27, style: .continuous).strokeBorder(tint.opacity(0.35), lineWidth: 1))
+            .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: size * 0.3, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).strokeBorder(tint.opacity(0.3), lineWidth: 1))
     }
 
     private var monogram: String {
@@ -296,14 +296,7 @@ struct ProviderAvatar: View {
         }
     }
 
-    private var tint: Color {
-        switch provider {
-        case .claude: Palette.accent
-        case .codex: Color(hex: 0x9DB8E8)
-        case .kimi: Palette.warn
-        default: Palette.lavenderGray
-        }
-    }
+    private var tint: Color { Palette.agent(provider) }
 }
 
 struct MessageView: View {
@@ -369,12 +362,14 @@ struct ThinkingRow: View {
     var note: String? = nil
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            ProviderAvatar(provider: provider)
-            Spinner(size: 12)
+            ProviderAvatar(provider: provider).breathing(depth: 0.04)
             Text(note.map { "\(provider?.displayName ?? "The orchestrator") · \($0)" } ?? "\(provider?.displayName ?? "The AI") is thinking…")
                 .font(.system(size: 13)).foregroundStyle(Palette.textMuted).lineLimit(2)
+                .shimmer()
+                .id(note)
+                .transition(.opacity)
         }
-        .animation(.easeOut(duration: 0.15), value: note)
+        .animation(.easeOut(duration: 0.25), value: note)
     }
 }
 
@@ -477,7 +472,7 @@ struct ChatEmptyState: View {
 
     private func hintRow(_ symbol: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(Palette.lavenderGray).frame(width: 16)
+            Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(Palette.sage).frame(width: 16)
             Text(text).font(.system(size: 12)).foregroundStyle(Palette.textMuted).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -642,6 +637,8 @@ struct Composer: View {
             .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(dropTargeted ? Palette.accent : (focused ? Palette.accent.opacity(0.55) : Palette.edge), lineWidth: 1))
+            // While a reply is being written, a short stretch of light travels round the edge.
+            .travellingEdge(model.isBusy, cornerRadius: 16)
             .contentShape(Rectangle())
             .onTapGesture { focused = true }
             .dropDestination(for: URL.self) { urls, _ in
@@ -745,7 +742,7 @@ struct DictationButton: View {
                 Spinner(size: 12)
                     .frame(width: 28, height: 28)
                     .background(Palette.card, in: Circle())
-                    .overlay(Circle().strokeBorder(Palette.lavenderGray.opacity(0.4), lineWidth: 1))
+                    .overlay(Circle().strokeBorder(Palette.sage.opacity(0.4), lineWidth: 1))
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
@@ -779,7 +776,7 @@ struct DictationButton: View {
             }
             .padding(.leading, 4)
             .background(Palette.accentWash, in: Capsule())
-            .overlay(Capsule().strokeBorder(Palette.lavenderGray.opacity(0.35), lineWidth: 1))
+            .overlay(Capsule().strokeBorder(Palette.sage.opacity(0.35), lineWidth: 1))
         }
     }
 }
@@ -1055,12 +1052,12 @@ struct PlanCard: View {
                                 .font(.system(size: 11.5)).foregroundStyle(Palette.textFaint).fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .toggleStyle(.lavender)
+                    .toggleStyle(.themed)
                 }
                 if let paused = model.ledger?.activePlan, PlanProgress.isStalled(model.activePlanTasks) {
                     let unfinished = model.activePlanTasks.filter { $0.status != .merged }.map(\.definition.id).joined(separator: ", ")
                     Callout(text: "Approving this sets aside the paused plan \"\(paused.plan.goal)\" (\(unfinished) unfinished). Its merged work stays, and failed tasks keep their worktrees.",
-                            tint: Palette.lavenderGray, icon: "pause.circle")
+                            tint: Palette.sage, icon: "pause.circle")
                 }
                 if let check = proposed.check, !check.passed, check.revised != true, !check.issues.isEmpty {
                     Callout(text: "\(model.longLabel(check.reviewer)) raised \(check.issues.count == 1 ? "a point" : "\(check.issues.count) points") the planner couldn't fix:\n"
@@ -1085,13 +1082,13 @@ struct PlanCard: View {
         }
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.lavenderGray.opacity(0.22), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.sage.opacity(0.22), lineWidth: 1))
     }
 
     @ViewBuilder private func kindChip(_ task: TaskDefinition) -> some View {
         if let kind = task.kind {
             Label(kind.title, systemImage: kind.symbol).font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(Palette.lavenderGray)
+                .foregroundStyle(Palette.sage)
                 .lineLimit(1).fixedSize()
                 .padding(.horizontal, 6).frame(height: 18)
                 .background(Palette.accentWash, in: Capsule())
@@ -1106,9 +1103,9 @@ struct PlanCard: View {
     private func checkBadge(_ check: PlanCheck) -> some View {
         let who = check.reviewer.provider.displayName
         let (text, symbol, tint): (String, String, Color) = check.passed
-            ? ("Checked by \(who)", "checkmark.shield", Palette.lavenderGray)
+            ? ("Checked by \(who)", "checkmark.shield", Palette.sage)
             : check.revised == true
-                ? ("Revised after \(who)'s check", "checkmark.shield", Palette.lavenderGray)
+                ? ("Revised after \(who)'s check", "checkmark.shield", Palette.sage)
                 : ("\(who) raised \(check.issues.count) point\(check.issues.count == 1 ? "" : "s")", "exclamationmark.shield", Palette.warn)
         let detail = check.issues.isEmpty ? check.summary : check.issues.map { "• " + $0 }.joined(separator: "\n")
         return Label(text, systemImage: symbol)
@@ -1184,14 +1181,14 @@ struct StartAppMenu: View {
             HStack(spacing: 6) {
                 Image(systemName: "swift").font(.system(size: 11.5))
                 Text("Start a SwiftUI App")
-                Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .bold)).foregroundStyle(Palette.lavenderGray)
+                Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .bold)).foregroundStyle(Palette.sage)
             }
             .font(.system(size: 12.5, weight: .medium))
             .foregroundStyle(hovered ? Palette.text : Palette.textSoft)
             .padding(.horizontal, 11).padding(.vertical, 5.5)
             .background(hovered ? Palette.cardHover : Palette.card, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(Palette.lavenderGray.opacity(hovered ? 0.45 : 0.16), lineWidth: 1))
+                .strokeBorder(Palette.sage.opacity(hovered ? 0.45 : 0.16), lineWidth: 1))
             .contentShape(Rectangle())
             .onHover { hovered = $0 }
         }

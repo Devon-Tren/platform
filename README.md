@@ -57,10 +57,15 @@ Then choose who does what, or let Platform choose:
 
 ## An editor with the team beside it
 
-Platform looks and works like a code editor: an explorer with your files and their git status, tabs (a single click
-previews, a double click keeps the tab), and the chat docked beside whatever is open. The keys you know from VS Code
-work: ⌘P goes to a file, chat or task; ⇧⌘P lists every command; ⇧⌘F searches the repository's files; ⌃G goes to a
-line; ⌘W, ⇧⌘T and ⌃⇥ close, reopen and switch tabs. Each repository reopens with the tabs you left it with.
+Platform works like a code editor, set on calm dark islands: an explorer with your files and their git status, tabs
+(a single click previews, a double click keeps the tab), and the chat docked beside whatever is open. The team sits
+on the window's edge, each AI as a badge that breathes while it works; click one for what it's doing and how much
+room it has left this week. **Home** briefs you on the repository: what needs you, what's running (its checks ticking
+in), and what finished while you were away. The keys you know from VS Code work: ⌘P goes to a file, chat or task;
+⇧⌘P lists every command; ⇧⌘F searches the repository's files; ⌃G goes to a line; ⌘W, ⇧⌘T and ⌃⇥ close, reopen and
+switch tabs. Each repository reopens with the tabs you left it with.
+
+![Home: what needs you, what the team is running with its checks ticking in, and what merged](docs/images/home.png)
 
 - **Point at code.** Click a line number (shift-click for a range), then **Ask** or **Change…**: the lines go into the
   chat with their path.
@@ -70,6 +75,9 @@ line; ⌘W, ⇧⌘T and ⌃⇥ close, reopen and switch tabs. Each repository re
 - **Start a file, then say what it's for.** **New File** in the explorer opens a tab for a file that doesn't exist yet;
   the chat bar at the bottom of every file takes "in this file, …" or "make this file for …", and the change comes
   back as a small job.
+- **Your colours.** Settings › Appearance has five schemes (spruce and sea grass by default) or a colour wheel for
+  each of three picks: base, structure and accent, plus contrast. Everything else, the Dock icon too, is worked out
+  from them, and the app repaints as you pick.
 - **Artifacts beside the chat.** A page, diagram or chart an AI makes opens in a tab next to the conversation, and the
   AI asks what you would change. Mockups of an app show inside an iPhone, iPad, Mac window or browser, like a
   simulator, in any chat (a general chat too), and a revised version replaces the old one in place.

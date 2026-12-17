@@ -106,6 +106,7 @@ struct FileView: View {
     private func load() async {
         guard let url else { loaded = .missing; return }
         let kind = FileKind(path: path)
+        let ink = Syntax.Ink.current
         let read: Read = await Task.detached(priority: .userInitiated) {
             let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
             guard let size = attributes?[.size] as? Int else { return .missing }
@@ -119,7 +120,7 @@ struct FileView: View {
             if data.prefix(8_000).contains(0) { return .binary(size) }
             let text = String(decoding: data, as: UTF8.self)
             let family: Syntax.Family = data.count > 600_000 ? .plain : kind.family
-            return .text(text, Syntax.lines(text.hasSuffix("\n") ? String(text.dropLast()) : text, family: family))
+            return .text(text, Syntax.lines(text.hasSuffix("\n") ? String(text.dropLast()) : text, family: family, ink: ink))
         }.value
         switch read {
         case .text(let text, let colored):
@@ -152,7 +153,7 @@ private struct Breadcrumbs: View {
             // The folders give way first (from the left, like VS Code), then the file's name.
             if parts.count > 1 {
                 Text(parts.dropLast().joined(separator: "  ›  ") + "  ›")
-                    .foregroundStyle(Palette.lavenderGray)
+                    .foregroundStyle(Palette.sage)
                     .truncationMode(.head)
                     .layoutPriority(0)
             }
@@ -174,6 +175,15 @@ private struct Breadcrumbs: View {
             }
             .layoutPriority(1)
             Spacer(minLength: 8)
+            // Where you are in the file and what it is: what the status bar used to say.
+            HStack(spacing: 8) {
+                if let picked = model.fileSelection[path] {
+                    Text(picked.count == 1 ? "Ln \(picked.lowerBound)" : "Ln \(picked.lowerBound)–\(picked.upperBound)").monospacedDigit()
+                }
+                Text(FileKind(path: path).language)
+            }
+            .font(.system(size: 11)).foregroundStyle(Palette.textFaint)
+            .layoutPriority(-1)
             Button {
                 model.composerText = "About `\(path)`: "
                 model.pin(.file(path))
@@ -189,7 +199,7 @@ private struct Breadcrumbs: View {
                     }
                     Button("Copy Path") { copy(path) }
                 } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 12)).foregroundStyle(Palette.lavenderGray)
+                    Image(systemName: "ellipsis").font(.system(size: 12)).foregroundStyle(Palette.sage)
                         .frame(width: 24, height: 22).contentShape(Rectangle())
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -410,7 +420,7 @@ struct FileChatBar: View {
             HStack(spacing: 6) {
                 Image(systemName: "sparkle").font(.system(size: 10.5)).foregroundStyle(Palette.accent)
                 Text(draft ? "Make \(name)" : "Chat about \(name)")
-                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.lavenderGray)
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.sage)
                 if let picked, !draft {
                     HStack(spacing: 4) {
                         Text(picked.count == 1 ? "line \(picked.lowerBound)" : "lines \(picked.lowerBound)–\(picked.upperBound)")

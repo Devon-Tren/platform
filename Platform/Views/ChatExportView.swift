@@ -103,7 +103,7 @@ struct ChatExportPane: View {
 
     private func projectRow(_ item: ChatExport.Project) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "folder").font(.system(size: 13)).foregroundStyle(Palette.lavenderGray).frame(width: 18)
+            Image(systemName: "folder").font(.system(size: 13)).foregroundStyle(Palette.sage).frame(width: 18)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name.isEmpty ? "Unnamed project" : item.name).font(.system(size: 13, weight: .medium))
                     .foregroundStyle(item.name.isEmpty ? Palette.textMuted : Palette.text).lineLimit(1)
@@ -118,7 +118,7 @@ struct ChatExportPane: View {
 
     private var looseRow: some View {
         HStack(spacing: 10) {
-            Image(systemName: "bubble.left.and.bubble.right").font(.system(size: 12)).foregroundStyle(Palette.lavenderGray).frame(width: 18)
+            Image(systemName: "bubble.left.and.bubble.right").font(.system(size: 12)).foregroundStyle(Palette.sage).frame(width: 18)
             VStack(alignment: .leading, spacing: 2) {
                 // The Claude app's export doesn't link chats to projects, so for it these are all the chats.
                 Text(export.app == .claude ? "All chats" : "Chats on their own").font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text)
@@ -164,7 +164,7 @@ struct ChatExportPane: View {
                         ImportUI.box {
                             ForEach(documents, id: \.self) { document in
                                 HStack(spacing: 8) {
-                                    Image(systemName: "doc.text").font(.system(size: 11)).foregroundStyle(Palette.lavenderGray)
+                                    Image(systemName: "doc.text").font(.system(size: 11)).foregroundStyle(Palette.sage)
                                     Text(document).font(.system(size: 12.5)).foregroundStyle(Palette.text).lineLimit(1)
                                     Spacer()
                                 }

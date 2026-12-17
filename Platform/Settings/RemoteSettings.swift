@@ -64,7 +64,7 @@ struct RemoteSettings: View {
             } else {
                 ForEach(status.devices) { device in
                     HStack(spacing: 10) {
-                        Image(systemName: "iphone").font(.system(size: 14)).foregroundStyle(Palette.lavenderGray).frame(width: 18)
+                        Image(systemName: "iphone").font(.system(size: 14)).foregroundStyle(Palette.sage).frame(width: 18)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(device.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text)
                             Text(detail(device)).font(.system(size: 11.5)).foregroundStyle(Palette.textFaint)

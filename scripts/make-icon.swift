@@ -1,4 +1,5 @@
-// Regenerates both app icons from Design/AppIcon-source.png:
+// Regenerates both app icons from Design/AppIcon-source.png (sharpened by scripts/sharpen-icon.swift and coloured by
+// scripts/recolor-icon.swift):
 //   swiftc -O scripts/make-icon.swift -o /tmp/make-icon && /tmp/make-icon Design/AppIcon-source.png <out-dir>
 // then copy icon_*.png into Platform/Assets.xcassets/AppIcon.appiconset and ios-1024.png into
 // PlatformRemote/Assets.xcassets/AppIcon.appiconset/icon-1024.png.
@@ -36,7 +37,7 @@ let master: CGImage = {
     let path = CGPath(roundedRect: tile, cornerWidth: 824 * cornerRatio, cornerHeight: 824 * cornerRatio, transform: nil)
     c.saveGState()
     c.setShadow(offset: CGSize(width: 0, height: -10), blur: 22, color: CGColor(gray: 0, alpha: 0.45))
-    c.addPath(path); c.setFillColor(CGColor(srgbRed: 0.12, green: 0.11, blue: 0.15, alpha: 1)); c.fillPath()
+    c.addPath(path); c.setFillColor(CGColor(srgbRed: 0.08, green: 0.1, blue: 0.12, alpha: 1)); c.fillPath()
     c.restoreGState()
     c.saveGState(); c.addPath(path); c.clip(); c.draw(crop, in: tile); c.restoreGState()
     return c.makeImage()!

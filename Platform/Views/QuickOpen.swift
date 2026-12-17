@@ -585,7 +585,7 @@ private struct QuickOpenBox: View {
             let nameStart = folder.isEmpty ? 0 : folder.utf8.count + 1
             return QuickRow(id: "file:" + path, icon: .file(path),
                             title: Fuzzy.highlight(name, hits: hits, base: nameStart, color: Palette.text, hitColor: Palette.accentBright),
-                            detail: Fuzzy.highlight(folder, hits: hits, color: Palette.textFaint, hitColor: Palette.lavenderGray),
+                            detail: Fuzzy.highlight(folder, hits: hits, color: Palette.textFaint, hitColor: Palette.sage),
                             section: section,
                             outcome: .close { [model] in
                                 model.openFile(path, pinned: true, lines: line.map { $0...$0 })
@@ -696,7 +696,7 @@ private struct QuickRowView: View {
             switch row.icon {
             case .file(let path): FileIcon(path: path, size: 12.5).frame(width: 16)
             case .symbol(let name):
-                Image(systemName: name).font(.system(size: 11.5)).foregroundStyle(selected ? Palette.accentBright : Palette.lavenderGray)
+                Image(systemName: name).font(.system(size: 11.5)).foregroundStyle(selected ? Palette.accentBright : Palette.sage)
                     .frame(width: 16)
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -711,7 +711,7 @@ private struct QuickRowView: View {
             if !row.keys.isEmpty {
                 HStack(spacing: 3) {
                     ForEach(Array(row.keys.split(separator: " ").enumerated()), id: \.offset) { _, key in
-                        Text(key).font(.system(size: 10.5, weight: .medium, design: .monospaced)).foregroundStyle(Palette.lavenderGray)
+                        Text(key).font(.system(size: 10.5, weight: .medium, design: .monospaced)).foregroundStyle(Palette.sage)
                             .padding(.horizontal, 4).frame(minWidth: 18, minHeight: 17)
                             .background(Palette.base, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Palette.edge, lineWidth: 1))

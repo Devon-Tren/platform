@@ -234,17 +234,27 @@ Agent CLI invocations (`Packages/PlatformEngine/Sources/PlatformEngine/Agents/`,
 
 ## Design guidance
 
-- Black surfaces (near-pure black, a faint lavender cast at most).
-- Lavender for structure and focus: the side panel's edge, card and composer borders, the selected
-  row's bar, focus rings and the main action. Small text and secondary labels stay lavender-gray to
-  avoid glare.
-- Buttons are black with a lavender (main action) or lavender-gray outline; no gradients or glows.
-- No gold anywhere (the spec's "Noir Gold" theme is explicitly rejected).
-- Colours live in `Platform/Theme.swift`. Checkboxes, pickers, spinners, tabs and confirmations are
-  drawn by the app, because macOS ignores an app's accent colour when the user picked their own.
+- Calm dark islands: the work (side bar, tabs, chat) sits on rounded islands over a darker desk (the title bar and
+  the team rail); no status bar, its facts live in the title bar's status line and the rail's AI badges.
+- Every colour comes from the live theme (`ThemeStore`, Settings › Appearance): three picks (base, structure,
+  accent) and a contrast, worked out in OKLCH (`ThemePalette`). The default is slate islands, spruce structure and
+  sea grass accent. Views read colours through `Palette` in `Platform/Theme.swift` and never hard-code one, except
+  the fixed status colours (pass, warn, fail, sky), each AI's own colour (`Palette.agent`) and syntax hues. Keep the
+  base dark (the theme clamps it) and small text at least 4.5:1 on cards (the theme checks it).
+- The accent is for focus, the main action (filled, dark ink on it) and what's working; use it sparingly. Structure
+  is for edges, the selected row and tab. Secondary labels stay sage.
+- Executive, not playful: flat surfaces, no glows, no gold. The only gradients are the moving ones that mark work in
+  progress (`Platform/Motion.swift`: the thinking shimmer, the composer's travelling edge, the title bar's working
+  line); other movement is small (breathing badges, checks ticking in, a drawn merge tick, springs on panels) and
+  everything stands still with Reduce Motion and in snapshots (`DebugSnapshots.stillFrames`).
+- Checkboxes, pickers, segmented controls, spinners, tabs and confirmations are drawn by the app, because macOS
+  ignores an app's accent colour when the user picked their own.
+- The Dock icon follows the theme only while Platform runs (`AppIconPainter`, `NSApp.applicationIconImage`); never
+  change the app bundle. The shipped icon is made by `scripts/recolor-icon.swift` and `scripts/make-icon.swift`.
 - Debug builds can snapshot their own window (`PLATFORM_SNAPSHOT_DIR`, `Platform/DebugSnapshots.swift`)
   to check layout without clicking; `bash scripts/screenshots.sh <folder>` does it quietly (no window on screen)
-  and is the screenshot command Platform's own agents use. Debug builds are `dev.platform.mac.debug`.
+  and is the screenshot command Platform's own agents use. Snapshots use the standard theme unless
+  `PLATFORM_THEME=<preset id>` picks another. Debug builds are `dev.platform.mac.debug`.
 
 ## Conventions
 

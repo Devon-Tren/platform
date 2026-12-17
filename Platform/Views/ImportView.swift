@@ -95,7 +95,7 @@ struct ImportProjectSheet: View {
         }
         .frame(width: 900, height: 640)
         .background(Palette.base)
-        .toggleStyle(.lavender)
+        .toggleStyle(.themed)
         .onAppear { if participants.isEmpty { participants = model.defaultImportAIs } }
         .onChange(of: selected?.path) { _, path in
             mergePaths.removeAll { $0 == path }
@@ -208,7 +208,7 @@ struct ImportProjectSheet: View {
     private func row(_ project: ImportableProject) -> some View {
         HStack(spacing: 10) {
             Image(systemName: project.isGitRepository ? "folder" : "folder.badge.questionmark")
-                .font(.system(size: 13)).foregroundStyle(Palette.lavenderGray).frame(width: 18)
+                .font(.system(size: 13)).foregroundStyle(Palette.sage).frame(width: 18)
                 .help(project.isGitRepository ? "A Git repository" : "Not a Git repository yet: it can join your general chats, but plans need Git")
             VStack(alignment: .leading, spacing: 2) {
                 Text(project.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text).lineLimit(1)
@@ -458,6 +458,7 @@ struct ImportProjectSheet: View {
 }
 
 /// Pieces the Add a Project sheet's tabs share.
+@MainActor
 enum ImportUI {
     static func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -471,7 +472,7 @@ enum ImportUI {
             if let symbol { Image(systemName: symbol).font(.system(size: 9.5)) }
             Text(text).font(.system(size: 11, weight: .medium))
         }
-        .foregroundStyle(Palette.lavenderGray)
+        .foregroundStyle(Palette.sage)
         .padding(.horizontal, 7).frame(height: 20)
         .background(Palette.accentWash, in: Capsule())
     }
@@ -513,7 +514,7 @@ struct ProjectAIsEditor: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(selection.provider.displayName).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text)
                             Text(index == 0 ? "Orchestrator — decides who to ask, answers and writes plans" : "Team — consulted by the orchestrator")
-                                .font(.system(size: 11)).foregroundStyle(index == 0 ? Palette.lavenderGray : Palette.textFaint)
+                                .font(.system(size: 11)).foregroundStyle(index == 0 ? Palette.sage : Palette.textFaint)
                         }
                         Spacer()
                         Menu {

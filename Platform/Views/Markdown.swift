@@ -289,7 +289,7 @@ enum MarkdownParser {
     // MARK: Inline
 
     /// Inline Markdown (bold, italic, code, links, strikethrough) with Platform's colours.
-    static func inline(_ s: String) -> AttributedString {
+    @MainActor static func inline(_ s: String) -> AttributedString {
         let cleaned = s.replacingOccurrences(of: "<br>", with: "\n").replacingOccurrences(of: "<br/>", with: "\n")
             .replacingOccurrences(of: "<br />", with: "\n")
         var out = (try? AttributedString(markdown: cleaned, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
@@ -418,7 +418,7 @@ private struct ListBlock: View {
             Text("\(start + index).").font(.system(size: size, weight: .medium).monospacedDigit()).foregroundStyle(Palette.textMuted)
                 .frame(minWidth: 18, alignment: .trailing)
         } else {
-            Circle().fill(Palette.lavenderGray).frame(width: 5, height: 5).alignmentGuide(.firstTextBaseline) { d in d[.bottom] + size * 0.3 }
+            Circle().fill(Palette.sage).frame(width: 5, height: 5).alignmentGuide(.firstTextBaseline) { d in d[.bottom] + size * 0.3 }
                 .frame(width: 12)
         }
     }
@@ -555,6 +555,7 @@ struct CopyButton: View {
 }
 
 /// Code blocks in replies use the same colouring as files (`Syntax`).
+@MainActor
 enum CodeHighlighter {
     static func highlight(_ code: String, language: String) -> AttributedString {
         Syntax.highlight(code, language: language)

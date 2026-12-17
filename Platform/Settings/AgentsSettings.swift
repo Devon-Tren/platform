@@ -22,7 +22,7 @@ struct AgentsSettings: View {
                         .help("Find every agent through your shell again and check each one runs")
                 }
                 Text("Found on this Mac, for every repository. Every agent here can chat, plan, run tasks and review; route each kind of work to the one you want, or let Platform route it. Claude Code and Codex run in their own sandboxes. Kimi Code and agents you add always run in a macOS sandbox that lets them change only a task's own worktree (nothing when they plan or review) and never read your keys or logins.")
-                    .font(.system(size: 11.5)).foregroundStyle(Palette.lavenderGray.opacity(0.8))
+                    .font(.system(size: 11.5)).foregroundStyle(Palette.sage.opacity(0.8))
                     .fixedSize(horizontal: false, vertical: true)
             }
             VStack(spacing: 0) {
@@ -32,7 +32,7 @@ struct AgentsSettings: View {
                 }
                 if model.status.agents.isEmpty {
                     HStack(spacing: 8) { Spinner(size: 11); Text("Looking for agents…") }
-                        .font(.system(size: 12)).foregroundStyle(Palette.lavenderGray).padding(14)
+                        .font(.system(size: 12)).foregroundStyle(Palette.sage).padding(14)
                 }
             }
             .card(padding: 0)
@@ -49,7 +49,7 @@ struct AgentsSettings: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Default AI").sectionLabel()
                     Text("New chats in this repository start with this AI, and it writes plans unless a chat picks another.")
-                        .font(.system(size: 11.5)).foregroundStyle(Palette.lavenderGray.opacity(0.8))
+                        .font(.system(size: 11.5)).foregroundStyle(Palette.sage.opacity(0.8))
                 }
                 HStack(spacing: 8) {
                     let providers = model.workAgents.map(\.provider)
@@ -64,7 +64,7 @@ struct AgentsSettings: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Worker model per agent").sectionLabel()
-                    Text("The model each agent uses when it runs a task.").font(.system(size: 11.5)).foregroundStyle(Palette.lavenderGray.opacity(0.8))
+                    Text("The model each agent uses when it runs a task.").font(.system(size: 11.5)).foregroundStyle(Palette.sage.opacity(0.8))
                 }
                 VStack(spacing: 8) {
                     ForEach(model.taskAgents) { agent in
@@ -102,7 +102,7 @@ private enum AgentState {
         }
     }
 
-    var tint: Color {
+    @MainActor var tint: Color {
         switch self {
         case .ready, .chatsOnly: Palette.pass
         case .notFound, .noAdapter: Palette.textFaint
@@ -133,13 +133,13 @@ private struct AgentRow: View {
                         Badge(text: state.label, tint: state.tint)
                         if !agent.isBuiltIn { Badge(text: "Added", tint: Palette.accent) }
                     }
-                    Text(roles).font(.system(size: 11.5)).foregroundStyle(Palette.lavenderGray)
+                    Text(roles).font(.system(size: 11.5)).foregroundStyle(Palette.sage)
                     Text(agent.executablePath ?? agent.command ?? "not found")
                         .font(Palette.monoSmall).foregroundStyle(Palette.textFaint)
                         .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                         .help(agent.executablePath ?? "")
                     if let problem = agent.problem, state != .ready, state != .chatsOnly {
-                        Text(problem).font(.system(size: 11.5)).foregroundStyle(state == .attention ? Palette.warn : Palette.lavenderGray)
+                        Text(problem).font(.system(size: 11.5)).foregroundStyle(state == .attention ? Palette.warn : Palette.sage)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -268,7 +268,7 @@ private struct AddAgentCard: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Add an agent").sectionLabel()
             Text("Any coding-agent CLI on this Mac. Platform finds it, checks it runs, and lets it chat, plan, review and take tasks from inside a macOS sandbox that lets it change only a task's own worktree and never read your keys or logins.")
-                .font(.system(size: 11.5)).foregroundStyle(Palette.lavenderGray.opacity(0.8))
+                .font(.system(size: 11.5)).foregroundStyle(Palette.sage.opacity(0.8))
                 .fixedSize(horizontal: false, vertical: true)
         }
         VStack(alignment: .leading, spacing: 10) {
@@ -310,7 +310,7 @@ private struct AddAgentCard: View {
                 } else {
                     HStack(spacing: 6) {
                         Text("Runs as").foregroundStyle(Palette.textFaint)
-                        Text("\((trimmed as NSString).lastPathComponent) \(current.summary)").font(Palette.monoSmall).foregroundStyle(Palette.lavenderGray)
+                        Text("\((trimmed as NSString).lastPathComponent) \(current.summary)").font(Palette.monoSmall).foregroundStyle(Palette.sage)
                         Text("in Platform's sandbox").foregroundStyle(Palette.textFaint)
                         Button("Change…") { profile = current; customising = true }.buttonStyle(.ghost)
                     }
@@ -378,7 +378,7 @@ private struct CapabilitiesCard: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("What agents can do").sectionLabel()
             Text("Beyond reading and editing in their own worktree. Every repository; the host still verifies, reviews and merges.")
-                .font(.system(size: 11.5)).foregroundStyle(Palette.lavenderGray.opacity(0.8))
+                .font(.system(size: 11.5)).foregroundStyle(Palette.sage.opacity(0.8))
         }
         VStack(spacing: 0) {
             row("Run the checks while they work", icon: "checkmark.seal",
@@ -414,7 +414,7 @@ private struct CapabilitiesCard: View {
             Image(systemName: icon).font(.system(size: 13)).foregroundStyle(Palette.accent).frame(width: 22).padding(.top, 2)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.text)
-                Text(detail).font(.system(size: 11.5)).foregroundStyle(Palette.lavenderGray)
+                Text(detail).font(.system(size: 11.5)).foregroundStyle(Palette.sage)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 12)
@@ -505,7 +505,7 @@ private struct RepositoryAgentsNote: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("This repository's own agents").sectionLabel()
             Text("Saved with this repository by an earlier version. New agents go in Add an agent, for every repository.")
-                .font(.system(size: 11.5)).foregroundStyle(Palette.lavenderGray.opacity(0.8))
+                .font(.system(size: 11.5)).foregroundStyle(Palette.sage.opacity(0.8))
         }
         VStack(spacing: 8) {
             ForEach(agents.wrappedValue.indices, id: \.self) { i in

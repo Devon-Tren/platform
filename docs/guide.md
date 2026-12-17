@@ -198,7 +198,8 @@ Platform is not only a dashboard of agents; between your approvals the engine de
 - **Tokens go where they count, never at the expense of the result.** Platform never lowers a model or
   an effort you set. It saves tokens only where the output can't suffer:
   - *Quota balancing.* Claude Code reports its 5-hour and weekly usage on every run; Codex's limits are read
-    from your most recent Codex session. The status bar shows each AI's fullest window (hover for details).
+    from your most recent Codex session. Each AI's badge on the team rail shows its windows (click it), and
+    Home shows how much room each has left this week.
     Readings are saved, so after a relaunch Platform still knows them until their window resets (a reading
     with no reset time is kept for 5 hours, a usage-limit stop until it lifts).
     Who runs a task is decided again as it starts, not only when the plan was approved: usage and the
@@ -490,10 +491,18 @@ nothing is pushed.
 
 ## The workspace
 
-The window is laid out like a code editor:
+The window is laid out like a code editor, its work set on rounded islands (the side bar, the tabs, the chat) over
+a darker desk:
 
-- **Activity bar** (left edge): Explorer (⇧⌘E), Search (⇧⌘F), Chats (⌘1), Tasks (⌘2), Source Control (⌘3),
-  Terminal (⌘4) and Artifacts (⌘5). ⌘B hides the side bar.
+- **Team rail** (left edge): Home, then Explorer (⇧⌘E), Search (⇧⌘F), Chats (⌘1), Tasks (⌘2), Source Control (⌘3),
+  Terminal (⌘4) and Artifacts (⌘5); ⌘B hides the side bar. Below them, the team: each AI as a badge that breathes while
+  it works, with a dot when it's working (accent), at its usage limit or needs attention (apricot), or isn't on this
+  Mac (grey). Click a badge for what it's doing (with a link to the task), its usage windows and its settings; **+**
+  adds an agent.
+- **Home.** The repository at a glance: what needs you (a change ready to merge with its review, one that stopped, a
+  plan waiting for approval) with its buttons right there, what's running (who, which step, how long, the checks
+  ticking in), what finished while you were away, and, beside them when there's room, the plan and how much room each
+  AI has left this week. A repository with history opens on Home when no tabs were left open.
 - **Explorer.** Every file git knows of, plus untracked ones it doesn't ignore (up to 25,000), with git colours:
   modified in blue with **M**, new in green with **U** (untracked) or **A** (added), conflicts marked **C**. A folder
   with changes inside gets a dot. Filter by name; right-click to ask about a file, copy its path or reveal it.
@@ -509,7 +518,7 @@ The window is laid out like a code editor:
   2,000 lines (50 a file) are listed.
 - **Tabs.** A single click opens a preview tab (its title in italics) that the next click replaces; a double click, or
   any change you start from it, keeps it. Files, tasks, projects, artifacts, the terminal, the report card and the plan
-  timeline all open as tabs. ⌥⌘B shows or hides the chat beside them; drag the line between them to resize it.
+  timeline all open as tabs. ⌥⌘B shows or hides the chat beside them; drag the gap between them to resize it.
   With no tabs open the chat fills the window. ⌘W closes the tab in front, ⇧⌘T reopens the last one you closed, and
   ⌃⇥ / ⌃⇧⇥ move to the next and previous tab. Each repository remembers its tabs: switch away and back, or quit and
   reopen, and the files, tasks, report card and timeline you had open come back (a file that's gone or a task that's
@@ -520,8 +529,19 @@ The window is laid out like a code editor:
 - **Files.** Read-only, coloured, with line numbers; long lines wrap under their own indentation. Click a line number
   (shift-click for a range) and use **Ask** or **Change…** to bring those lines into the chat. Platform doesn't edit
   files in the editor: the AIs change them in their own worktrees, and you merge what passes.
-- **Status bar.** The repository, branch, ahead and behind, how many files changed, the active plan's progress, the
-  picked lines and language of the open file, and which agents are ready.
+- **Title bar.** The repository and branch in the middle (click for Open, Import, Clone, Recent). On the right, a quiet
+  line: how many tasks are running, the plan's progress, ahead and behind, how many files changed, problems and what
+  needs you; each opens where it's about. A thin line runs along the bottom of the title bar while tasks are being
+  written or checked. The open file's picked lines and language are in its header.
+- **Appearance** (Settings › Appearance). Pick a scheme (Spruce and sea grass, Harbor, Midnight lavender, Plum and
+  rose, Graphite and mint) or your own three colours with the colour wheel or a hex code: **Base** (the islands, kept
+  dark), **Structure** (edges, the selected row and tab) and **Accent** (focus, the main button, what's working), and
+  **Contrast** (Soft, Standard, High; small text stays at least 4.5:1 on every surface). Every other colour is worked
+  out from them, the whole app repaints as you pick, and the choice is saved as you go. The Dock icon follows: its
+  glass takes the accent and its tile the base while Platform is open (the app itself isn't changed, so Finder shows
+  the standard icon). Pass, warning and failure colours stay the same in every scheme. Movement is kept small (a
+  shimmer on what an AI is writing, badges that breathe, checks that tick in, a light travelling round the composer
+  while a reply is written) and stops with **Reduce motion** in System Settings › Accessibility › Display.
 
 ### Quick Open and the command palette
 
