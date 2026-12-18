@@ -259,8 +259,10 @@ Agent CLI invocations (`Packages/PlatformEngine/Sources/PlatformEngine/Agents/`,
   everything stands still with Reduce Motion and in snapshots (`DebugSnapshots.stillFrames`).
 - Checkboxes, pickers, segmented controls, spinners, tabs and confirmations are drawn by the app, because macOS
   ignores an app's accent colour when the user picked their own.
-- The Dock icon follows the theme only while Platform runs (`AppIconPainter`, `NSApp.applicationIconImage`); never
-  change the app bundle. The shipped icon is made by `scripts/recolor-icon.swift` and `scripts/make-icon.swift`.
+- The Dock icon follows the theme: while Platform runs (`AppIconPainter`, `NSApp.applicationIconImage`, set for the
+  standard theme too, since the Dock may remember an older icon) and, kept in the Dock, while it's closed (the Dock
+  tile plug-in `PlatformDockTile` shows the picture the painter leaves in `~/Library/Caches/Platform/dock/`, which no
+  sandbox lets agent code write). Never change the app bundle. The shipped icon is made by `scripts/recolor-icon.swift` and `scripts/make-icon.swift`.
 - Debug builds can snapshot their own window (`PLATFORM_SNAPSHOT_DIR`, `Platform/DebugSnapshots.swift`)
   to check layout without clicking; `bash scripts/screenshots.sh <folder>` does it quietly (no window on screen)
   and is the screenshot command Platform's own agents use. Snapshots use the standard theme unless

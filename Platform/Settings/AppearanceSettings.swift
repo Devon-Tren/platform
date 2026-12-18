@@ -58,7 +58,7 @@ struct AppearanceSettings: View {
                     .frame(width: 120, height: 120)
                     .animation(.easeInOut(duration: 0.3), value: icon?.hash)
                     Text("Dock icon").font(.system(size: 11.5, weight: .medium)).foregroundStyle(Palette.textSoft)
-                    Text("While Platform is open").font(.system(size: 10.5)).foregroundStyle(Palette.textFaint)
+                    Text("In the Dock, open or closed").font(.system(size: 10.5)).foregroundStyle(Palette.textFaint)
                 }
                 .frame(width: 160)
                 .padding(.vertical, 14)

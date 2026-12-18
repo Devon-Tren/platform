@@ -240,60 +240,79 @@ final class ThemeStore {
         AppIconPainter.apply(next)
     }
 
-    /// At launch: the Dock icon in the saved colours.
+    /// At launch: the Dock icon in the saved colours, the standard ones too (the Dock may remember an older icon).
     func paintIconAtLaunch() {
-        if presetID != ThemePreset.standard.id { AppIconPainter.apply(choice, delay: .zero) }
+        AppIconPainter.apply(choice, delay: .zero)
     }
 
     func reset() { apply(ThemePreset.standard.choice) }
 }
 
-/// Paints the Dock icon in the theme's colours while Platform runs: the shipped icon (sea grass glass on a slate tile)
-/// with its glass turned to the accent's hue and its tile to the base's, as `scripts/recolor-icon.swift` made it.
-/// The standard theme shows the shipped icon itself. The app's bundle is never changed (that would break its
-/// signature), so Finder and a Dock without Platform running show the shipped icon.
+/// Paints the Dock icon in the theme's colours: the shipped icon (sea grass glass on a slate tile) with its glass
+/// turned to the accent's hue and its tile to the base's, as `scripts/recolor-icon.swift` made it. While Platform runs
+/// it is the app's Dock icon; while Platform is closed and kept in the Dock, its Dock tile plug-in
+/// (`PlatformDockTile`) shows the same picture. The app's bundle is never changed (that would break its signature), so
+/// Finder and Launchpad show the shipped icon.
 @MainActor
 enum AppIconPainter {
     private static var pending: Task<Void, Never>?
 
-    /// Repaints after the picks settle (a colour wheel sends a stream of changes while it's dragged).
+    /// Repaints after the picks settle (a colour wheel sends a stream of changes while it's dragged), and leaves the
+    /// picture for the Dock tile plug-in, which shows it while Platform is closed.
     static func apply(_ choice: ThemeChoice, delay: Duration = .milliseconds(250)) {
         pending?.cancel()
-        let standard = ThemePreset.standard.choice
-        let shipped = standard.accent == choice.accent && standard.base == choice.base
         pending = Task { @MainActor in
             try? await Task.sleep(for: delay)
-            guard !Task.isCancelled else { return }
-            if shipped { NSApp.applicationIconImage = nil; return }
-            guard let icon = bundleIcon() else { return }
-            let accent = ThemePalette(choice).accentRGB
-            let base = ThemePalette(choice).baseRGB
-            let painted = await Task.detached(priority: .utility) {
-                IconTint.recolor(icon, accent: accent, base: base, from: standard.accent, fromBase: ThemePalette(standard).baseRGB)
-            }.value
-            guard !Task.isCancelled, let painted else { return }
-            NSApp.applicationIconImage = NSImage(cgImage: painted, size: NSSize(width: 512, height: 512))
+            guard !Task.isCancelled, let icon = await painted(choice, priority: .utility), !Task.isCancelled else { return }
+            // Always set, the standard colours too: left to itself the Dock shows the icon it remembers for the app,
+            // which can be one from an older install.
+            NSApp.applicationIconImage = NSImage(cgImage: icon, size: NSSize(width: 512, height: 512))
+            guard !DebugSnapshots.isSnapshotting, let hostID = Bundle.main.bundleIdentifier else { return }
+            let saved = await Task.detached(priority: .utility) { save(icon, hostID: hostID) }.value
+            if saved {
+                DistributedNotificationCenter.default().postNotificationName(DockIcon.changed(hostID: hostID), object: nil,
+                                                                             userInfo: nil, deliverImmediately: true)
+            }
         }
-    }
-
-    /// The icon in the app's bundle at 512 px, whatever the Dock shows now.
-    private static func bundleIcon() -> CGImage? {
-        let image = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
-        var rect = CGRect(x: 0, y: 0, width: 512, height: 512)
-        return image.cgImage(forProposedRect: &rect, context: nil, hints: [.ctm: AffineTransform.identity])
     }
 
     /// What the Dock would show for these picks, for Settings' preview.
     static func preview(_ choice: ThemeChoice) async -> NSImage? {
+        await painted(choice, priority: .userInitiated).map { NSImage(cgImage: $0, size: NSSize(width: 512, height: 512)) }
+    }
+
+    /// The shipped icon (sea grass glass on a slate tile) in these colours.
+    private static func painted(_ choice: ThemeChoice, priority: TaskPriority) async -> CGImage? {
         guard let icon = bundleIcon() else { return nil }
         let standard = ThemePreset.standard.choice
-        if standard.accent == choice.accent && standard.base == choice.base { return NSImage(cgImage: icon, size: NSSize(width: 512, height: 512)) }
+        if standard.accent == choice.accent && standard.base == choice.base { return icon }
         let accent = ThemePalette(choice).accentRGB
         let base = ThemePalette(choice).baseRGB
-        let painted = await Task.detached(priority: .userInitiated) {
+        return await Task.detached(priority: priority) {
             IconTint.recolor(icon, accent: accent, base: base, from: standard.accent, fromBase: ThemePalette(standard).baseRGB)
         }.value
-        return painted.map { NSImage(cgImage: $0, size: NSSize(width: 512, height: 512)) }
+    }
+
+    /// The icon in the app's bundle at 512 px, read from the bundle itself: Finder and the Dock may hand back one
+    /// they remember from an older install (Platform's icon was lavender before).
+    private static func bundleIcon() -> CGImage? {
+        let image = Bundle.main.url(forResource: "AppIcon", withExtension: "icns").flatMap(NSImage.init(contentsOf:))
+            ?? NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+        var rect = CGRect(x: 0, y: 0, width: 512, height: 512)
+        return image.cgImage(forProposedRect: &rect, context: nil, hints: [.ctm: AffineTransform.identity])
+    }
+
+    /// Writes the picture where the Dock tile plug-in reads it (`DockIcon`).
+    nonisolated private static func save(_ icon: CGImage, hostID: String) -> Bool {
+        let url = DockIcon.url(hostID: hostID)
+        guard let data = NSBitmapImageRep(cgImage: icon).representation(using: .png, properties: [:]) else { return false }
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: url, options: .atomic)
+            return true
+        } catch {
+            return false
+        }
     }
 }
 

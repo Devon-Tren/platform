@@ -97,6 +97,13 @@ step "Signing $version ($build) as ${identity/#-/ad hoc}"
 # microphone, for dictation) and never get-task-allow.
 sign_flags=(--force --options runtime --entitlements Platform/Platform.entitlements --sign "$identity")
 [ "$identity" != "-" ] && sign_flags+=(--timestamp)
+# Nested code first, with the same identity and no entitlements: notarization rejects an app holding ad hoc code (the
+# Dock tile plug-in).
+nested_flags=(--force --options runtime --sign "$identity")
+[ "$identity" != "-" ] && nested_flags+=(--timestamp)
+for nested in "$app"/Contents/PlugIns/*; do
+  [ -e "$nested" ] && codesign "${nested_flags[@]}" "$nested"
+done
 codesign "${sign_flags[@]}" "$app"
 
 step "Checking the signature"

@@ -21,9 +21,15 @@ targets:
     deploymentTarget: "14.0"
     sources:
       - Platform
+      - path: PlatformDockTile/DockIcon.swift
     dependencies:
       - package: PlatformKit
       - package: PlatformEngine
+      # Shows the icon in your theme's colours while Platform is closed and kept in the Dock.
+      - target: PlatformDockTile
+        embed: true
+        copy:
+          destination: plugins
     info:
       path: Platform/Info.plist
       properties:
@@ -31,6 +37,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSBonjourServices: [_platform-remote._tcp]
+        NSDockTilePlugIn: PlatformDockTile.docktileplugin
     entitlements:
       path: Platform/Platform.entitlements
       properties:
@@ -61,6 +68,32 @@ targets:
         # Debug builds (verification, screenshots) keep their own preferences and window state, apart from the app you use.
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: dev.platform.mac.debug
+  PlatformDockTile:
+    type: bundle
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - PlatformDockTile
+    info:
+      path: PlatformDockTile/Info.plist
+      properties:
+        NSPrincipalClass: PlatformDockTilePlugIn
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.platform.mac.docktile
+        PRODUCT_NAME: PlatformDockTile
+        WRAPPER_EXTENSION: docktileplugin
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+        SKIP_INSTALL: YES
+        SWIFT_VERSION: "6.0"
+        SWIFT_STRICT_CONCURRENCY: complete
   PlatformRemote:
     type: application
     platform: iOS

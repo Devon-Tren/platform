@@ -561,8 +561,9 @@ a darker desk:
   dark), **Structure** (edges, the selected row and tab) and **Accent** (focus, the main button, what's working), and
   **Contrast** (Soft, Standard, High; small text stays at least 4.5:1 on every surface). Every other colour is worked
   out from them, the whole app repaints as you pick, and the choice is saved as you go. The Dock icon follows: its
-  glass takes the accent and its tile the base while Platform is open (the app itself isn't changed, so Finder shows
-  the standard icon). Pass, warning and failure colours stay the same in every scheme. Movement is kept small (a
+  glass takes the accent and its tile the base, while Platform is open and, when you keep it in the Dock, while it's
+  closed (its Dock tile plug-in shows the icon Platform last painted). The app itself isn't changed, so Finder and
+  Launchpad show the standard icon. Pass, warning and failure colours stay the same in every scheme. Movement is kept small (a
   shimmer on what an AI is writing, badges that breathe, checks that tick in, a light travelling round the composer
   while a reply is written) and stops with **Reduce motion** in System Settings › Accessibility › Display.
 
