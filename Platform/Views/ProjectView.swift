@@ -95,9 +95,11 @@ struct ProjectView: View {
                     .focused($nameFocused)
                     .onSubmit { renameIfNeeded() }
                     .onChange(of: nameFocused) { _, f in if !f { renameIfNeeded() } }
-                Spacer()
-                Button { model.newChat(in: folder.id) } label: { Label("New chat", systemImage: "square.and.pencil") }
-                    .buttonStyle(.primary)
+                    // The name takes the room the buttons leave, rather than half of it beside a spacer.
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .layoutPriority(1)
+                Button { model.newChat(in: folder.id) } label: { Label("New chat", systemImage: "square.and.pencil").lineLimit(1) }
+                    .buttonStyle(.primary).fixedSize()
                 Menu {
                     Button("Add Files…") { model.addContextFiles(to: .folder(folder.id)) }
                     Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: folder.directory)]) }

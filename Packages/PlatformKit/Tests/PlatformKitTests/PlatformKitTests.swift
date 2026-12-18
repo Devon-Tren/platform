@@ -104,6 +104,22 @@ struct ProtocolTests {
         #expect(EngineCommand.subscribe(afterSequence: 0).isRemoteAllowed)
     }
 
+    /// The `platform` command line may do what a phone may, and open a repository; Mac-only commands stay refused.
+    @Test func commandLineAllowlistAddsOnlyOpeningARepository() throws {
+        let config = ProjectConfig(repositoryPath: "/r", targetBranch: "main", executables: [:], childPATH: "", orchestrator: ModelSelection(provider: .claude))
+        #expect(EngineCommand.openRepository(path: "/x").isCommandLineAllowed)
+        #expect(EngineCommand.approvePlan(planID: UUID()).isCommandLineAllowed)
+        #expect(EngineCommand.sendMessage(text: "hi").isCommandLineAllowed)
+        for refused: EngineCommand in [.saveConfig(config), .runGit(.push), .runTerminal(command: "ls", cwd: nil), .refreshGit,
+                                       .closeRepository, .detectCommands, .resolveExecutables, .startSwiftUIApp(macOS: true, iOS: false)] {
+            #expect(!refused.isCommandLineAllowed, "\(refused)")
+        }
+        // One envelope is one line, newlines in its text included; a path too long for a socket address is refused.
+        let line = try ControlSocket.line(CommandEnvelope(command: .sendMessage(text: "two\nlines")))
+        #expect(line.last == 0x0A && line.dropLast().firstIndex(of: 0x0A) == nil, "one envelope is one line")
+        #expect(ControlSocket.address(String(repeating: "a", count: 104)) == nil && ControlSocket.address("/tmp/x.sock") != nil)
+    }
+
     @Test func envelopesRoundTrip() throws {
         var ledger = Ledger(projectID: "p", repositoryPath: "/r", targetBranch: "main")
         ledger.tasks = [AgentTask(definition: TaskDefinition(id: "T1", title: "t", description: "d", agent: .codex, acceptanceCriteria: ["c"]), planID: UUID())]

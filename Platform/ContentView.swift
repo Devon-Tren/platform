@@ -64,21 +64,34 @@ struct ContentView: View {
         } else if model.tabs.isEmpty {
             ChatView().island()
         } else {
-            HStack(spacing: 0) {
-                EditorArea()
-                    .island()
-                    .frame(minWidth: 360, maxWidth: .infinity)
-                if model.chatPanelVisible {
-                    PanelResizer()
-                    ChatView()
-                        .environment(\.inChatPanel, true)
+            GeometryReader { geo in
+                let chatWidth = Self.chatPanelWidth(model.chatPanelWidth, in: geo.size.width)
+                HStack(spacing: 0) {
+                    EditorArea()
                         .island()
-                        .frame(width: model.chatPanelWidth)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                        .frame(minWidth: Self.editorMinimum, maxWidth: .infinity)
+                    if model.chatPanelVisible {
+                        PanelResizer(shown: chatWidth)
+                        ChatView()
+                            .environment(\.inChatPanel, true)
+                            .island()
+                            .frame(width: chatWidth)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
                 }
+                .frame(width: geo.size.width, height: geo.size.height)
+                .animation(.spring(response: 0.36, dampingFraction: 0.86), value: model.chatPanelVisible)
             }
-            .animation(.spring(response: 0.36, dampingFraction: 0.86), value: model.chatPanelVisible)
         }
+    }
+
+    /// The narrowest the tabs get beside the chat.
+    static let editorMinimum: CGFloat = 360
+
+    /// The chat beside the tabs at the width you dragged it to, narrowed when the window is too small to fit both, so
+    /// nothing runs past the window's edge.
+    static func chatPanelWidth(_ wanted: Double, in available: CGFloat) -> CGFloat {
+        max(PanelResizer.narrowest, min(CGFloat(wanted), available - editorMinimum - gap))
     }
 }
 

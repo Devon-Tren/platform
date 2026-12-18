@@ -109,6 +109,14 @@ public enum EngineCommand: Codable, Sendable {
             false
         }
     }
+
+    /// What the `platform` command line on this Mac may send (`ControlSocket`, `ControlServer`): what a paired phone
+    /// may, and opening a repository. Never push, git, terminals, settings or imports: those stay in the Mac's window.
+    public var isCommandLineAllowed: Bool {
+        if isRemoteAllowed { return true }
+        if case .openRepository = self { return true }
+        return false
+    }
 }
 
 /// Everything a client needs to draw the app from nothing.

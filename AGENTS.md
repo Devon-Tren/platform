@@ -17,7 +17,7 @@ plan → approve → each task in its own worktree (one at a time by default) �
 - `Packages/PlatformKit` — shared models, `EngineCommand`/`EngineEvent`, plan and report
   validators. Builds for macOS and iOS, so keep it free of macOS-only APIs.
 - `Packages/PlatformEngine` — subprocesses, git, worktrees, ledger, agent adapters, verification,
-  merge, the `Engine` actor and `LocalEngineClient` (macOS only).
+  merge, the `Engine` actor and `LocalEngineClient` (macOS only), and the `platform` command line (`PlatformCLI`).
 
 Swift 6.0 with `SWIFT_STRICT_CONCURRENCY: complete`; macOS 14 / iOS 17 deployment targets.
 
@@ -230,6 +230,16 @@ Agent CLI invocations (`Packages/PlatformEngine/Sources/PlatformEngine/Agents/`,
   tunnel's or a virtual one's), and every command from a phone passes `EngineCommand.isRemoteAllowed` first: never push, git, terminals, settings, opening folders,
   importing or anything that reads files outside the board. A phone gets `RemoteEvents.forPhone` events only (no
   terminals, agent settings, other workspaces or config). No relay, account or cloud service.
+- **Command line** (`ControlServer`, `ControlSocket`, the `platform` executable in `PlatformCLI`). Off until the user
+  turns it on in Settings › Remote › Command line (`RemoteStore.Settings.commandLine`); nothing listens while it's off.
+  A Unix socket in `<support>/control/` (folder 0700, socket 0600), never a network port; a connection whose peer
+  isn't this user (`getpeereid`) is closed before anything is read. Code an AI wrote never reaches it: every sandbox
+  Platform runs such code in denies connecting to that folder (`WorkerTools.sandboxProfile`, with or without the
+  internet, and `AgentSandbox.profile`), Codex's own sandbox allows no local sockets, and Claude Code workers run no
+  commands but the host's scripts (which run in that sandbox); `ControlServerTests` pins all of it. A connection is an
+  engine client like a paired phone: commands pass `EngineCommand.isCommandLineAllowed` (the phone's list and opening a
+  repository; never push, git, terminals, settings or imports) and it gets `RemoteEvents.forPhone` events only. Plans
+  still wait for an approval; the command line sends one only when the user tells it to.
 - Platform is for trusted repositories only.
 
 ## Design guidance

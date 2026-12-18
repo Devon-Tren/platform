@@ -7,7 +7,17 @@ import PlatformKit
 struct ChatView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.inChatPanel) private var inPanel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     static let column: CGFloat = 780
+    /// You scrolled up from the newest message: the end of the chat is below the scroll view (or the lazy list has put
+    /// it away). Changes only when you cross that line, so scrolling itself redraws nothing.
+    @State private var readingAbove = false
+    /// Something arrived below while you were reading further up.
+    @State private var newBelow = false
+    /// How far above the end still counts as the end, so a few points of scroll don't bring the arrow up.
+    nonisolated private static let nearEnd: CGFloat = 80
+    nonisolated private static let transcriptSpace = "transcript"
+    private static let end = ["bottom"]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -70,6 +80,13 @@ struct ChatView: View {
 
     private var transcript: some View {
         ScrollViewReader { proxy in
+            following(messages, proxy: proxy)
+                .overlay(alignment: .bottom) { jumpToLatest(proxy) }
+                .animation(arrowAnimation, value: readingAbove)
+        }
+    }
+
+    private var messages: some View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: inPanel ? 20 : 26) {
                     ForEach(items) { item in
@@ -91,26 +108,112 @@ struct ChatView: View {
                     }
                     if let plan = visiblePlan { PlanCard(proposed: plan) }
                     ForEach(commandRequestsHere) { CommandRequestCard(request: $0) }
-                    Color.clear.frame(height: 1).id("bottom")
+                    // The end of the chat. Made by a ForEach so the scroll view knows its id ("bottom") even while the
+                    // lazy list hasn't made it: a jump from far up finds it (an `.id` alone is only known once made).
+                    ForEach(Self.end, id: \.self) { _ in
+                        Color.clear.frame(height: 1)
+                            .onGeometryChange(for: Bool.self) { Self.belowView($0) } action: { readingAbove = $0 }
+                            // The lazy list puts the marker away far up and makes it again near the end, where the
+                            // geometry above may not report again: its coming and going say it too.
+                            .onAppear { readingAbove = false }
+                            .onDisappear { readingAbove = true }
+                    }
                 }
                 .padding(.horizontal, inPanel ? 16 : 28).padding(.top, inPanel ? 18 : 28).padding(.bottom, 20)
                 .frame(maxWidth: inPanel ? .infinity : Self.column + 56).frame(maxWidth: .infinity)
                 .environment(\.markdownBaseDirectory, model.status.repositoryPath)
             }
             .scrollIndicators(.never)
-            .onChange(of: model.chat.count) { scroll(proxy) }
-            .onChange(of: model.ledger?.plans.count) { scroll(proxy) }
-            .onChange(of: model.chatDelta) { scroll(proxy, animated: false) }
-            .onChange(of: model.proposedPlan?.id) { scroll(proxy) }
-            .onChange(of: commandRequestsHere.count) { scroll(proxy) }
-            .onChange(of: model.workspace.activeThreadID) { proxy.scrollTo("bottom", anchor: .bottom) }
-            .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
+            .coordinateSpace(.named(Self.transcriptSpace))
+            // Opens at the newest message. A scroll view anchored at its bottom lays the lazy list out from there; a
+            // jump to the bottom when the chat appeared could land past the end of a long chat and draw nothing.
+            .defaultScrollAnchor(.bottom)
+            // Another chat opens at its own bottom.
+            .id(model.workspace.activeThreadID)
+    }
+
+    /// New work follows you down only while you are at the end; further up, the arrow says something came in. A message
+    /// you just sent always takes you to it.
+    private func following(_ content: some View, proxy: ScrollViewProxy) -> some View {
+        content
+            .onChange(of: model.chat.count) { follow(proxy, force: model.chat.last?.role == .user) }
+            .onChange(of: model.ledger?.plans.count) { follow(proxy) }
+            .onChange(of: model.chatDelta) { follow(proxy, animated: false) }
+            .onChange(of: model.proposedPlan?.id) { follow(proxy) }
+            .onChange(of: commandRequestsHere.count) { follow(proxy) }
+            .onChange(of: model.workspace.activeThreadID) { newBelow = false }
+            .onChange(of: readingAbove) { if !readingAbove { newBelow = false } }
+            #if DEBUG
+            .onChange(of: model.snapshotScrollTarget) { if let id = model.snapshotScrollTarget { proxy.scrollTo(id, anchor: .top) } }
+            .onChange(of: model.snapshotJumpToLatest) { scroll(proxy, animated: !still) }
+            #endif
+    }
+
+    @ViewBuilder private func jumpToLatest(_ proxy: ScrollViewProxy) -> some View {
+        if readingAbove {
+            JumpToLatestButton(newBelow: newBelow) { scroll(proxy, animated: !still) }
+                .padding(.bottom, 12)
+                .transition(arrowTransition)
         }
     }
 
+    /// Reduce Motion, or a debug snapshot: the arrow comes and goes without moving.
+    private var still: Bool { reduceMotion || DebugSnapshots.stillFrames }
+
+    private var arrowTransition: AnyTransition {
+        still ? .identity : AnyTransition.opacity.combined(with: .scale(scale: 0.85, anchor: .bottom))
+    }
+
+    private var arrowAnimation: Animation? {
+        still ? nil : .spring(response: 0.25, dampingFraction: 0.85)
+    }
+
+    /// Whether the end-of-chat marker sits further below the scroll view than `nearEnd`.
+    nonisolated private static func belowView(_ marker: GeometryProxy) -> Bool {
+        guard let view = marker.bounds(of: .named(transcriptSpace)) else { return false }
+        return marker.frame(in: .named(transcriptSpace)).minY > view.height + nearEnd
+    }
+
+    private func follow(_ proxy: ScrollViewProxy, animated: Bool = true, force: Bool = false) {
+        if readingAbove && !force { newBelow = true; return }
+        scroll(proxy, animated: animated)
+    }
+
     private func scroll(_ proxy: ScrollViewProxy, animated: Bool = true) {
-        if animated { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo("bottom", anchor: .bottom) } }
-        else { proxy.scrollTo("bottom", anchor: .bottom) }
+        if animated { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(Self.end[0], anchor: .bottom) } }
+        else { proxy.scrollTo(Self.end[0], anchor: .bottom) }
+    }
+}
+
+/// The round arrow over a chat you scrolled up in: one click back to the newest message. A dot on it when something
+/// arrived below while you were reading.
+struct JumpToLatestButton: View {
+    var newBelow: Bool
+    var action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.down")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(hovering ? Palette.text : Palette.textSoft)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(hovering ? Palette.cardHover : Palette.raised))
+                .overlay(Circle().strokeBorder(Palette.edge, lineWidth: 1))
+                .overlay(alignment: .topTrailing) {
+                    if newBelow {
+                        Circle().fill(Palette.accent).frame(width: 8, height: 8)
+                            .overlay(Circle().strokeBorder(Palette.raised, lineWidth: 1.5))
+                            .offset(x: 1, y: -1)
+                    }
+                }
+                .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(newBelow ? "New messages below. Jump to the latest" : "Jump to the latest message")
+        .accessibilityLabel(newBelow ? "New messages below. Jump to the latest message" : "Jump to the latest message")
     }
 }
 
@@ -310,10 +413,7 @@ struct MessageView: View {
         case .user:
             HStack {
                 Spacer(minLength: 120)
-                Text(message.text).font(.system(size: 14)).foregroundStyle(Palette.text).lineSpacing(3).textSelection(.enabled)
-                    .padding(.horizontal, 15).padding(.vertical, 10)
-                    .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.edge, lineWidth: 1))
+                UserBubble(message: message)
             }
         case .assistant:
             HStack(alignment: .top, spacing: 12) {
@@ -354,6 +454,98 @@ struct MessageView: View {
             }
             .padding(.leading, 36)
         }
+    }
+}
+
+/// What you sent. A long paste (a spec, a log) folds to its first lines with Show all, and opens in pieces: one text
+/// view thousands of lines tall is taller than macOS can draw, and it left the whole chat blank.
+struct UserBubble: View {
+    @Environment(AppModel.self) private var model
+    let message: ChatMessage
+    @State private var copied = false
+
+    /// Longer than this folds.
+    static let foldLines = 20
+    static let foldCharacters = 2_400
+    /// An open message is drawn in pieces this size, each far shorter than the tallest view macOS draws.
+    static let pieceLines = 40
+    static let pieceCharacters = 4_000
+
+    var body: some View {
+        let lines = message.text.split(separator: "\n", omittingEmptySubsequences: false)
+        let long = lines.count > Self.foldLines || message.text.count > Self.foldCharacters
+        let open = long && model.unfoldedMessages.contains(message.id)
+        VStack(alignment: .leading, spacing: 3) {
+            if !long {
+                piece(message.text)
+            } else if open {
+                ForEach(Array(Self.pieces(lines).enumerated()), id: \.offset) { _, text in piece(text) }
+            } else {
+                piece(Self.preview(lines))
+            }
+            if long { footer(lines: lines.count, open: open) }
+        }
+        .padding(.horizontal, 15).padding(.vertical, 10)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.edge, lineWidth: 1))
+    }
+
+    private func piece(_ text: String) -> some View {
+        Text(text).font(.system(size: 14)).foregroundStyle(Palette.text).lineSpacing(3).textSelection(.enabled)
+    }
+
+    private func footer(lines: Int, open: Bool) -> some View {
+        HStack(spacing: 16) {
+            Button {
+                if open { model.unfoldedMessages.remove(message.id) } else { model.unfoldedMessages.insert(message.id) }
+            } label: {
+                Label(open ? "Show less" : "Show all \(lines.formatted()) lines", systemImage: open ? "chevron.up" : "chevron.down")
+            }
+            Button {
+                copy(message.text)
+                copied = true
+                Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+            } label: {
+                Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+            }
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 11.5, weight: .medium)).foregroundStyle(Palette.sage)
+        .padding(.top, 8)
+    }
+
+    /// The first lines, at most `foldCharacters` of them, and an ellipsis.
+    static func preview(_ lines: [Substring]) -> String {
+        let head = lines.prefix(foldLines).joined(separator: "\n")
+        return String(head.prefix(foldCharacters)) + "\n…"
+    }
+
+    /// The whole message in pieces of at most `pieceLines` lines and `pieceCharacters` characters; a line longer than a
+    /// piece (minified JSON, a log line) is cut into runs of its own.
+    static func pieces(_ lines: [Substring]) -> [String] {
+        var out: [String] = []
+        var current: [Substring] = []
+        var size = 0
+        func flush() {
+            guard !current.isEmpty else { return }
+            out.append(current.joined(separator: "\n"))
+            current = []
+            size = 0
+        }
+        for line in lines {
+            var rest = line
+            while rest.count > pieceCharacters {
+                flush()
+                let cut = rest.index(rest.startIndex, offsetBy: pieceCharacters)
+                out.append(String(rest[..<cut]))
+                rest = rest[cut...]
+            }
+            if current.count >= pieceLines || size + rest.count > pieceCharacters { flush() }
+            current.append(rest)
+            size += rest.count + 1
+        }
+        flush()
+        return out
     }
 }
 

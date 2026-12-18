@@ -39,6 +39,34 @@ extension AppModel {
         }
     }
 
+    func startCommandLine() {
+        let control = control
+        commandLineEnabled = remote.store.settings.commandLine == true
+        Task { [weak self] in
+            for await status in await control.updates() { self?.controlStatus = status }
+        }
+        // A Debug build taking screenshots of itself never listens.
+        guard commandLineEnabled, !DebugSnapshots.isSnapshotting else { return }
+        Task { try? await control.start() }   // a problem shows in Settings › Remote
+    }
+
+    func setCommandLine(enabled: Bool) {
+        commandLineEnabled = enabled
+        let control = control
+        do {
+            try remote.store.updateSettings { $0.commandLine = enabled ? true : nil }
+        } catch {
+            toast("Couldn't save the command-line setting: \(error.localizedDescription)")
+        }
+        Task { [weak self] in
+            if enabled {
+                do { try await control.start() } catch { self?.toast("The command line couldn't start: \(error)") }
+            } else {
+                await control.stop()
+            }
+        }
+    }
+
     func pairPhone() {
         let remote = remote
         Task { [weak self] in

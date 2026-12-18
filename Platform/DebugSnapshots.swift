@@ -98,6 +98,59 @@ import PlatformEngine
                     ]
                     model.openFile("Platform/Views/ChatView.swift", pinned: true, lines: 7...20)
                 }),
+                ("26a0-chat-history", {
+                    // A long run of ordinary messages in the chat beside a tab, to scroll up in.
+                    model.closeAllTabs()
+                    model.show(.explorer, toggle: false)
+                    model.unfoldedMessages = []
+                    var history: [ChatMessage] = []
+                    for n in 1...80 {
+                        let when = Date().addingTimeInterval(Double(n - 90) * 60)
+                        if n % 4 == 0 {
+                            history.append(ChatMessage(role: .user, text: "How is task \(n / 4) doing?", timestamp: when))
+                        } else {
+                            let role: ChatMessage.Role = n % 4 == 1 ? .assistant : .system
+                            let text = "Update \(n): T\(n % 20 + 1) passed its checks and is waiting for its review. Nothing needs you yet."
+                            history.append(ChatMessage(role: role, text: text, timestamp: when, provider: .claude))
+                        }
+                    }
+                    model.chat = history
+                    model.openFile("README.md", pinned: true)
+                }),
+                ("26a1-chat-scrolled-up", { model.snapshotScrollTarget = model.chat.dropFirst(30).first?.id }),
+                ("26a2-chat-new-below", {
+                    // Something arrives while you read further up: you stay where you are and the arrow gets a dot.
+                    model.chat.append(ChatMessage(role: .system, text: "T3 passed its checks and is being reviewed."))
+                }),
+                ("26a3-chat-jumped", { model.snapshotJumpToLatest += 1 }),
+                ("26-long-prompt", {
+                    // A pasted spec thousands of lines long, in the chat beside a tab, with the work that followed.
+                    model.closeAllTabs()
+                    model.show(.explorer, toggle: false)
+                    let spec = (1...2240).map { line in
+                        line % 40 == 1 ? "## Section \(line / 40 + 1)" : "Requirement \(line): the ring app keeps every reading on the phone and explains each score."
+                    }.joined(separator: "\n")
+                    model.chat = [
+                        ChatMessage(role: .user, text: "Plan: " + spec, timestamp: Date().addingTimeInterval(-600)),
+                        ChatMessage(role: .assistant, text: "Proposed a plan with 20 tasks: build the ring app.", timestamp: Date().addingTimeInterval(-500), provider: .claude),
+                        ChatMessage(role: .system, text: "T2 builds on your latest commit on main (1c35f0e5).", timestamp: Date().addingTimeInterval(-60)),
+                    ]
+                    model.openFile("README.md", pinned: true)
+                }),
+                ("26b-long-prompt-top", { scrollMain(to: 0) }),
+                ("26c-long-prompt-unfolded", { if let first = model.chat.first { model.unfoldedMessages.insert(first.id) } }),
+                ("26d-long-prompt-middle", { scrollMain(to: 0.5) }),
+                ("26e-long-prompt-narrow", {
+                    // The widest chat in a 1280-point window, with the explorer open: the chat narrows to leave the tab its
+                    // room instead of running off the window's edge.
+                    model.unfoldedMessages = []
+                    model.chatPanelWidth = 760
+                }),
+                ("26f-project-narrow", {
+                    model.chatPanelWidth = 460
+                    if let folder = model.workspace.folders.first { model.selection = .project(folder.id) }
+                    else { model.openNextNewProject = true; model.send(.createFolder(name: "Ring Companion", fromThread: nil)) }
+                }),
                 ("20b-ide-page", {
                     model.closeAllTabs()
                     model.show(.explorer, toggle: false)

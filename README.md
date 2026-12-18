@@ -131,12 +131,16 @@ follow-up plan for anything missing, which also waits for your approval. The [gu
   allow more. Installs may reach the internet. Xcode's macOS app tests are the exception: macOS starts their runner
   outside any sandbox.
 
+- **The command line is yours alone.** `platform` (Settings › Remote › Command line, off until you turn it on) lets
+  scripts and a Claude Code session you steer from your phone ask, plan, approve and merge. Only programs you run get
+  in: checks and agents working in Platform can't reach it.
+
 Use Platform with repositories you trust. [SECURITY.md](SECURITY.md) has the details and how to report a problem.
 
 ## More
 
 - [Guide](docs/guide.md): everything the engine decides on its own, agents and their sandboxes, macOS and iOS apps,
-  importing from Claude Code or Codex, the iPhone remote, GitHub, rich replies, and why Platform isn't on the Mac App
-  Store.
+  importing from Claude Code or Codex, the iPhone remote, the `platform` command line, GitHub, rich replies, and why
+  Platform isn't on the Mac App Store.
 - [Development](docs/development.md): building from source, tests, logs, diagnostics, releases and the code's layout.
 - [History](docs/history.md): what was verified when, and how Platform differs from its original spec.

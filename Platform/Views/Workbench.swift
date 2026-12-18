@@ -247,8 +247,13 @@ struct HeaderChipStyle: ButtonStyle {
 /// the gap while the pointer is over it.
 struct PanelResizer: View {
     @Environment(AppModel.self) private var model
+    /// The chat's width on screen, which a small window narrows below the width you set: a drag starts from it.
+    var shown: CGFloat
     @State private var start: Double?
     @State private var hovered = false
+
+    static let narrowest: CGFloat = 340
+    static let widest: CGFloat = 760
 
     var body: some View {
         Color.clear
@@ -266,9 +271,9 @@ struct PanelResizer: View {
             }
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                 .onChanged { value in
-                    let from = start ?? model.chatPanelWidth
+                    let from = start ?? Double(shown)
                     if start == nil { start = from }
-                    model.chatPanelWidth = min(760, max(340, from - value.translation.width))
+                    model.chatPanelWidth = min(Double(Self.widest), max(Double(Self.narrowest), from - value.translation.width))
                 }
                 .onEnded { _ in start = nil })
             .zIndex(1)

@@ -475,6 +475,21 @@ switch or start chats). Pushing, terminals, settings and opening other folders s
 | **Forget** | Settings › Remote › **Forget** disconnects a phone at once; it needs a new code to come back. **Forget This Mac** on the phone does the same from its side. |
 | **Getting the app** | Open `Platform.xcodeproj` in Xcode, choose the **PlatformRemote** scheme and your iPhone, and press Run. A free Apple ID works; without a developer membership the app needs installing again every 7 days. |
 
+## Command line
+
+`platform` drives Platform from Terminal, a script, or a Claude Code session you steer from your phone (Claude Code's
+Remote Control): tell that session what you want while you're away, and it hands it to Platform.
+
+| | |
+|---|---|
+| **Turn it on** | Settings › Remote › **Let the platform command on this Mac control Platform**. It's off until you turn it on. |
+| **Install it** | `bash scripts/install-cli.sh` puts it in `~/.local/bin` (or the folder you give it). |
+| **Commands** | `platform status`, `open <folder>`, `ask "<message>"`, `plan "<request>"` (prints the plan), `approve [--hold]`, `reject`, `merge T2`, `retry T2`, `cancel T2`, `stop`, `watch`. `ask` and `plan` take `--new-chat`, `--wait <seconds>` and `--no-wait`. |
+| **Approving** | `approve` is the window's **Approve and run all**: each task merges as soon as it passes its checks and review. `approve --hold` waits for you to merge each one. A `retry` of a task that stopped starts it again, keeping its work. |
+| **Watching** | `watch` prints what Platform says as it happens. `watch --merge` also merges each task that passed its checks and that an AI's review approved, once what it builds on has merged; a task whose review still has concerns waits for you. It stops when the plan is no longer running, or when Platform quits (start it again after a relaunch). |
+| **What it may do** | What a paired iPhone may, and open a repository. Pushing, git, terminals, settings and imports stay in Platform's window, and nothing runs until a plan is approved. |
+| **Security** | A socket in Platform's data folder (only you can open the folder), never a network port. Only programs running as you get in. Checks, `run`, setup and every agent's sandbox are refused the socket, and Codex's sandbox allows no local sockets, so code an AI wrote can't use it to approve its own work. |
+
 ## GitHub
 
 The **GitHub** tab uses the GitHub CLI (`gh`) and its sign-in; Platform never reads or stores the
@@ -526,6 +541,10 @@ a darker desk:
 - **Chat bar under each file.** Type "in this file, …" (or a question) at the bottom of a file's tab and press ↩: it goes
   to the chat beside the tabs with the file attached, and with the picked lines if you picked some (the chip shows
   which; ✕ drops them). The AI answers there, and proposes a change as a small job you approve in one click.
+- **The chat.** A chat opens at its newest message. Scroll up and a round arrow comes up above the composer: one
+  click takes you back to the newest message. While you read further up, new replies and updates don't pull you down;
+  the arrow gets a dot instead. A message you send always takes you to the bottom. A long message of yours (more than
+  20 lines) shows its start with **Show all N lines** and **Copy**.
 - **Files.** Read-only, coloured, with line numbers; long lines wrap under their own indentation. Click a line number
   (shift-click for a range) and use **Ask** or **Change…** to bring those lines into the chat. Platform doesn't edit
   files in the editor: the AIs change them in their own worktrees, and you merge what passes.

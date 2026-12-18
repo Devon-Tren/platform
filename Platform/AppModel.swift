@@ -127,6 +127,15 @@ final class AppModel {
     var chatPanelWidth: Double = UserDefaults.standard.object(forKey: "chatPanelWidth") as? Double ?? 460 {
         didSet { UserDefaults.standard.set(chatPanelWidth, forKey: "chatPanelWidth") }
     }
+    /// Long messages of yours shown in full (`UserBubble`); the rest stay folded. Kept here rather than in the bubble,
+    /// which the chat's lazy list throws away once it scrolls far off.
+    var unfoldedMessages: Set<UUID> = []
+    #if DEBUG
+    /// For the debug snapshots: the message the chat scrolls to the top of, as your own scrolling would.
+    var snapshotScrollTarget: UUID?
+    /// For the debug snapshots: counts presses of the chat's jump-to-latest arrow.
+    var snapshotJumpToLatest = 0
+    #endif
     /// The explorer's list of the repository's files, and the folders opened in it.
     var files: RepositoryFiles?
     var expandedFolders: Set<String> = []
@@ -224,6 +233,10 @@ final class AppModel {
     /// The iPhone remote (Settings › Remote): off until the user turns it on.
     @ObservationIgnored let remote: RemoteServer
     var remoteStatus = RemoteServer.Status()
+    /// The `platform` command line's socket (Settings › Remote › Command line).
+    @ObservationIgnored let control: ControlServer
+    var controlStatus = ControlServer.Status()
+    var commandLineEnabled = false
     var remoteEnabled = false
     private var watchdog: HangWatchdog?
     private var systemReports: SystemReports?
@@ -239,8 +252,10 @@ final class AppModel {
         diagnostics = Diagnostics(supportDirectory: override ?? ProjectPaths.defaultSupportDirectory)
         remote = RemoteServer(engine: engine, store: RemoteStore(supportDirectory: override ?? ProjectPaths.defaultSupportDirectory),
                               macName: Self.computerName, appVersion: Self.version)
+        control = ControlServer(engine: engine, supportDirectory: override ?? ProjectPaths.defaultSupportDirectory)
         if DebugSnapshots.recordsDiagnostics { startDiagnostics() }
         startRemote()
+        startCommandLine()
         let stream = client.events
         Task { [weak self] in
             for await envelope in stream {

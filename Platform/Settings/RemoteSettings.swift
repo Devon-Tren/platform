@@ -22,6 +22,7 @@ struct RemoteSettings: View {
             if let invitation = status.invitation { PairingCard(invitation: invitation) }
             devicesCard
             appCard
+            commandLineCard
         }
         .confirmOverlay($confirm)
     }
@@ -109,6 +110,39 @@ struct RemoteSettings: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
+    }
+}
+
+extension RemoteSettings {
+    /// The `platform` command line on this Mac: for scripts, and for a Claude Code session you steer from your phone.
+    fileprivate var commandLineCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Command line").sectionLabel()
+            Toggle(isOn: Binding(get: { model.commandLineEnabled }, set: { model.setCommandLine(enabled: $0) })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Let the platform command on this Mac control Platform").font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Palette.text)
+                    Text(commandLineLine).font(.system(size: 11.5))
+                        .foregroundStyle(model.controlStatus.problem != nil ? Palette.warn : Palette.textFaint)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Text("It can do what a paired iPhone can, and open a repository: ask, plan, approve, merge, retry. Only programs you run "
+                 + "yourself get in; checks and AIs working in Platform can't reach it. Install it with scripts/install-cli.sh, "
+                 + "then run platform help.")
+                .font(.system(size: 12)).foregroundStyle(Palette.textSoft).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+    }
+
+    private var commandLineLine: String {
+        let status = model.controlStatus
+        if let problem = status.problem { return problem }
+        guard model.commandLineEnabled else { return "Off. Nothing listens." }
+        guard status.listening else { return "Starting…" }
+        let count = status.connections
+        return "On: listening on this Mac only" + (count == 0 ? "." : ", \(count) connected.")
     }
 }
 

@@ -281,7 +281,8 @@ public struct WorkerTools: Sendable {
     /// - reads: everything but credentials (`AgentSandbox.credentials` and keychains) and what is in Platform's own
     ///   folders, except the task's worktree, which lives there. Platform's folders hide their contents, not that they
     ///   exist: tools that resolve a path (Node's `realpath`) look at every folder above the worktree;
-    /// - network: this Mac only (a dev server and the tests that call it), and local sockets; not even DNS lookups
+    /// - network: this Mac only (a dev server and the tests that call it), and local sockets; not even DNS lookups. Never
+    ///   Platform's own command-line socket (`ControlServer`), with or without the internet
     ///   (`localhost` still resolves from /etc/hosts), so nothing leaves through a name either. With `internet` (setup,
     ///   and checks the user allowed it), everywhere;
     /// - never the sockets that would act with the user's keys or outside any sandbox: SSH and GPG agents, Docker; and
@@ -324,7 +325,7 @@ public struct WorkerTools: Sendable {
         (allow file-read-data file-read-xattr \(subpaths([worktree] + extraReadable)))
         (deny file-read* \(subpaths(credentials)))
         (deny file-read-data file-read-xattr \(subpaths(credentials)))
-        \(network)(deny network-outbound \(subpaths(agents)) (literal "/private/var/run/docker.sock") (regex #"^/private/tmp/com\\.apple\\.launchd\\.[^/]+/Listeners$"))
+        \(network)(deny network-outbound \(subpaths(agents)) \(subpaths(platform.map { $0 + "/" + ControlSocket.folderName })) (literal "/private/var/run/docker.sock") (regex #"^/private/tmp/com\\.apple\\.launchd\\.[^/]+/Listeners$"))
         (deny lsopen appleevent-send)
 
         """

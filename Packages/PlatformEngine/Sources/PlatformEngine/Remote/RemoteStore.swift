@@ -10,6 +10,9 @@ public final class RemoteStore: @unchecked Sendable {   // every file access hol
         public var enabled = false
         /// The port it listened on last, asked for again so a phone's remembered address stays right.
         public var port: UInt16?
+        /// Whether the `platform` command line on this Mac may control Platform (`ControlServer`). Off (nil) until the
+        /// user turns it on; independent of the phones' switch.
+        public var commandLine: Bool?
         public init() {}
     }
 

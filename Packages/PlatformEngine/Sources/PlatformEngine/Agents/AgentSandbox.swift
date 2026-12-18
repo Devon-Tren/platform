@@ -10,7 +10,7 @@ import PlatformKit
 ///   sandbox the next time the user starts the CLI themselves;
 /// - reads: everything but credentials (SSH and GPG keys, cloud, Docker and GitHub logins, the other agents' logins)
 ///   and Platform's own data, except its own folders, the run's folder and the folder it works in (later rules win);
-/// - network: open, so it can reach its own service.
+/// - network: open, so it can reach its own service; never Platform's own command-line socket (`ControlServer`).
 /// Keychains stay readable: a CLI's own login may live there, and every item has its own access list.
 enum AgentSandbox {
     static let executable = "/usr/bin/sandbox-exec"
@@ -57,6 +57,7 @@ enum AgentSandbox {
         (deny file-read-data file-read-xattr \(subpaths(platformData.map { home + "/" + $0 })))
         (allow file-read* \(subpaths(readable)))
         (allow file-read-data file-read-xattr \(subpaths(readable)))
+        (deny network-outbound \(subpaths(platformData.map { home + "/" + $0 + "/" + ControlSocket.folderName })))
 
         """
     }
