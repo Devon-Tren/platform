@@ -180,6 +180,40 @@ struct StackingTests {
         #expect(content(setup, "a.txt") == "a.txt v1\n" && content(setup, "b.txt") == "b.txt v1\n")
     }
 
+    /// A commit you make on the branch while a stacked task waits to merge: the task is replayed on it, checked and
+    /// reviewed again, and merges. (Before, only a task starting took your commit in; with nothing able to start, the
+    /// plan stalled on "main moved since this task started".)
+    @Test func yourCommitOnTheBranchIsTakenInWhenAStackedTaskMerges() async throws {
+        let setup = try await setUp()
+        defer { setup.repo.cleanUp() }
+        try await approve(setup.engine, t1: "FAKE-SLOW-REVIEW FAKE-SLOW-REVIEW", mergeWhenReady: false)
+        let ready = try await wait(setup.engine, "T1 and T2 ready") { ledger in
+            (try? self.task(ledger, "T1"))?.status == .readyToMerge && (try? self.task(ledger, "T2"))?.status == .readyToMerge
+        }
+        let t2 = try task(ready, "T2")
+        #expect(t2.stackedOn == "T1")
+        let deadline = Date().addingTimeInterval(20)
+        while Date() < deadline, await setup.engine.isBusy { try await Task.sleep(for: .milliseconds(50)) }
+        try await setup.engine.mergeTask(try task(ready, "T1").id)
+
+        // You commit on main while T2 waits.
+        try setup.repo.write("notes.txt", "mine\n")
+        try await setup.repo.git.check(["add", "notes.txt"], in: setup.repo.root)
+        try await setup.repo.git.check(["-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "my notes"], in: setup.repo.root)
+        let yours = try await setup.repo.git.head(setup.repo.root)
+
+        try await setup.engine.mergeTask(t2.id)
+        let merged = try task(try #require(await setup.engine.project?.store.ledger), "T2")
+        #expect(merged.status == .merged)
+        #expect(content(setup, "notes.txt") == "mine\n" && content(setup, "a.txt") == "a.txt v1\n" && content(setup, "b.txt") == "b.txt v1\n")
+        // Replayed on your commit, checked there and reviewed again before it merged.
+        let head = try await setup.repo.git.head(setup.repo.root)
+        #expect(merged.baseCommit == yours && merged.candidateCommit == head)
+        #expect(merged.verification?.passed == true && merged.verification?.commit == head)
+        let chat = await setup.engine.chat.map(\.text)
+        #expect(chat.contains { $0.contains("T2 was checked before your commits on main merged, so it was replayed on top") }, "\(chat)")
+    }
+
     @Test func turnedOffTheNextTaskWaitsForTheMerge() async throws {
         let setup = try await setUp(stacking: false)
         defer { setup.repo.cleanUp() }

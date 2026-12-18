@@ -515,6 +515,7 @@ extension Engine {
             postSystemMessage("\(label) starts on \(describe(worker)) instead of \(describe(planned)): "
                               + (moved.reason ?? "that is who its route picks now, with this repository's record as it stands."))
         }
+        await recheckIfUnusable([worker.provider], usable: \.takesTasks)
         guard let adapter = AgentAdapters.workerAdapter(for: worker.provider, profiles: agentProfiles),
               let health = agentHealth(worker.provider), health.takesTasks, let executable = health.executablePath else {
             throw TaskFailure("\(worker.provider.displayName) is not usable: \(agentHealth(worker.provider)?.problem ?? "no adapter").")
@@ -1121,6 +1122,19 @@ extension Engine {
         }
     }
 
+    /// Commits you made on the target on top of the plan's merged work become what the plan builds on
+    /// (`expectedTargetHead`): a task that starts builds on them, and one waiting to merge is replayed on them
+    /// (`restackIfNeeded`), checked and reviewed again. Returns the new head when there was something to take in; a
+    /// target that no longer contains the plan's work is left for the merge to refuse.
+    @discardableResult
+    func adoptOwnCommits(_ plan: ApprovedPlan, project: Project) async throws -> String? {
+        let root = project.repositoryRoot
+        guard let head = try? await project.git.head(root), head != plan.expectedTargetHead,
+              try await project.git.isAncestor(plan.expectedTargetHead, of: head, in: root) else { return nil }
+        try await updateLedger { ledger in try ledger.updatePlan(plan.id) { $0.expectedTargetHead = head } }
+        return head
+    }
+
     /// Failed -> queued with the failure carried into the next prompt. Also starts a queued
     /// task by hand when automatic start is off.
     func retryTask(_ taskID: UUID) async throws {
@@ -1217,8 +1231,21 @@ extension Engine {
             throw EngineError("\(original.definition.id) builds on \(waits), which \(waits.contains(",") ? "haven't" : "hasn't") merged yet. It merges right after.")
         }
 
+        // Commits you made on the target since this task was checked: taken in, so it is replayed on them below like on
+        // the plan's merged work. Otherwise a task stacked on work that has since merged could never merge on top of
+        // them, and nothing else could take them in while it waits.
+        var plan = activePlan
+        do {
+            if try await adoptOwnCommits(activePlan, project: project) != nil, let current = await project.store.ledger.activePlan {
+                plan = current
+            }
+        } catch {
+            await release()
+            throw EngineError("\(error)")
+        }
+
         // Parallel lanes: another task merged after this one was checked. Replay it on top and verify it again first.
-        switch await restackIfNeeded(original, plan: activePlan, project: project, automatic: automatic) {
+        switch await restackIfNeeded(original, plan: plan, project: project, automatic: automatic) {
         case .unchanged, .restacked:
             break
         case .conflicted:
@@ -1249,10 +1276,11 @@ extension Engine {
         }
 
         ledger = await project.store.ledger
-        guard let task = ledger.task(taskID), let plan = ledger.activePlan, plan.id == task.planID else {
+        guard let task = ledger.task(taskID), let current = ledger.activePlan, current.id == task.planID else {
             await release()
             throw EngineError("\(original.definition.id)'s plan is not active.")
         }
+        plan = current
         guard let candidate = task.candidateCommit else {
             await release()
             throw EngineError("\(task.definition.id) has no candidate.")
@@ -1334,8 +1362,8 @@ extension Engine {
 
     /// Parallel lanes: the plan merged other work after this candidate was checked. The host replays the candidate on
     /// the new HEAD in the task's own worktree and runs the verification commands again; then a second AI reads it again
-    /// with what merged ahead, for how the two fit together. (Your own commits on the target still go the usual way:
-    /// the task runs again on top.)
+    /// with what merged ahead, for how the two fit together. Commits you made on the target are taken in first
+    /// (`adoptOwnCommits`), so they are replayed on the same way.
     private func restackIfNeeded(_ task: AgentTask, plan: ApprovedPlan, project: Project, automatic: Bool) async -> Restack {
         let git = project.git
         let root = project.repositoryRoot
@@ -1388,7 +1416,7 @@ extension Engine {
             guard let commit = merged.candidateCommit else { continue }
             if (try? await git.isAncestor(commit, of: base, in: root)) == false { since.append(merged.definition.id) }
         }
-        let what = since.isEmpty ? "newer work" : since.joined(separator: ", ")
+        let what = since.isEmpty ? "your commits on \(plan.targetBranch)" : since.joined(separator: ", ")
         postSystemMessage("\(label) was checked before \(what) merged, so it was replayed on top and is being verified"
                           + (reviews ? " and reviewed again." : " again."))
         await updatePowerAndActivity()

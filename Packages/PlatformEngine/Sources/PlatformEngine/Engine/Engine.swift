@@ -103,6 +103,8 @@ public actor Engine {
     var agentExecutables: [String: String] = [:]
     /// Commands already looked for through the login shell since `agentExecutables` was last cleared (found or not).
     var lookedFor: Set<String> = []
+    /// When `recheckIfUnusable` last looked at the agents again.
+    var agentsRecheckedAt: Date?
     private var powerToken: (any NSObjectProtocol)?
     /// Lets the Mac sleep again once nothing has run for `powerLinger`; nil while something runs.
     private var powerRelease: Task<Void, Never>?
@@ -219,7 +221,7 @@ public actor Engine {
         case .refreshGit: try await refreshGit()
         case .runGit(let action): try await runGit(action)
         case .approvePlan(let planID, let mergeWhenReady): try await approvePlan(planID, mergeWhenReady: mergeWhenReady ?? false)
-        case .setPlanWorker(let planID, let taskID, let worker): try setPlanWorker(planID, taskID: taskID, worker: worker)
+        case .setPlanWorker(let planID, let taskID, let worker): try await setPlanWorker(planID, taskID: taskID, worker: worker)
         case .rejectPlan(let planID): try rejectPlan(planID)
         case .abortPlan(let planID): try await abortPlan(planID)
         case .cancelTask(let taskID): try await cancelTask(taskID)

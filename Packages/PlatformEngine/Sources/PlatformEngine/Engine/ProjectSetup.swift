@@ -255,13 +255,17 @@ enum AgentHealthChecker {
                         return ((output.stdout + output.stderr).joined(separator: "\n"), output.status.exitCode)
                     }
 
-                    if let version = await probe(["--version"]) {
-                        if version.exitCode == 0, let firstLine = version.text.split(separator: "\n").first {
-                            health.version = String(firstLine.prefix(80))
-                        } else {
-                            health.problem = "`--version` failed: \(version.text.prefix(200))"
-                            return (index, health)
-                        }
+                    // No answer at all (it timed out or couldn't start, as while the CLI updates itself) says nothing
+                    // about its version: say what happened, and the engine checks again before it's needed.
+                    guard let version = await probe(["--version"]) else {
+                        health.problem = "Didn't answer `--version` (it may have been updating). Platform checks it again before it's needed."
+                        return (index, health)
+                    }
+                    if version.exitCode == 0, let firstLine = version.text.split(separator: "\n").first {
+                        health.version = String(firstLine.prefix(80))
+                    } else {
+                        health.problem = "`--version` failed: \(version.text.prefix(200))"
+                        return (index, health)
                     }
                     guard let adapter else {
                         health.problem = "Installed, but Platform has no adapter for it yet, so it can't answer in chats or run tasks."

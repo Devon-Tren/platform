@@ -61,6 +61,21 @@ extension Engine {
         status.foundAgents = foundAgents()
     }
 
+    /// How long `recheckIfUnusable` waits before looking at the agents again.
+    static let agentRecheckInterval: TimeInterval = 30
+
+    /// Before an AI is called unusable for a task, a chat or an approval, its health is checked again (at most every
+    /// `agentRecheckInterval`): health is otherwise only checked when a repository opens or the agent settings change,
+    /// and a CLI that updated itself while Platform ran (the old one gone, the new one not yet answering) would stay
+    /// "not usable" until a relaunch.
+    func recheckIfUnusable(_ providers: [AgentProvider], usable: (AgentHealth) -> Bool = \.available) async {
+        guard providers.contains(where: { provider in agentHealth(provider).map(usable) != true }) else { return }
+        if let last = agentsRecheckedAt, Date().timeIntervalSince(last) < Self.agentRecheckInterval { return }
+        agentsRecheckedAt = Date()
+        await recheckAgents()
+        emit(.statusUpdated(status))
+    }
+
     /// `base` plus where the user's own agent commands are, found through the login shell the first time one is
     /// missing (a command added in Settings isn't in a repository's saved list of tools).
     func executablesForAgents(_ base: [String: String]) async -> [String: String] {

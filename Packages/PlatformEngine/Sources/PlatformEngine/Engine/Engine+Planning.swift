@@ -27,6 +27,7 @@ extension Engine {
 
         var speakers: [ChatSpeaker] = []
         var unusable: [String] = []
+        await recheckIfUnusable(participants.map(\.provider))
         for selection in participants {
             // Planning needs an AI that can lead; answering only needs one that can chat.
             guard let adapter = planning ? AgentAdapters.leadAdapter(for: selection.provider, profiles: agentProfiles) : AgentAdapters.chatAdapter(for: selection.provider, profiles: agentProfiles) else {
@@ -251,7 +252,8 @@ extension Engine {
     }
 
     /// The user picks who runs one task of the proposed plan, on its card, before approving.
-    func setPlanWorker(_ planID: UUID, taskID: String, worker: ModelSelection?) throws {
+    func setPlanWorker(_ planID: UUID, taskID: String, worker: ModelSelection?) async throws {
+        if let worker { await recheckIfUnusable([worker.provider], usable: \.takesTasks) }
         guard var proposed = proposedPlan, proposed.id == planID else { throw EngineError("That plan is no longer the proposed plan.") }
         guard proposed.plan.tasks.contains(where: { $0.id == taskID }) else { throw EngineError("The plan has no task \(taskID).") }
         if let worker {
@@ -286,6 +288,7 @@ extension Engine {
                 ?? proposed.routed?[definition.id].map(resolved)
                 ?? assignment(for: definition, config: project.config)
         }
+        await recheckIfUnusable(Array(Set(assignments.map(\.provider))), usable: \.takesTasks)
         for provider in Set(assignments.map(\.provider)).sorted() {
             guard agentHealth(provider)?.takesTasks == true, AgentAdapters.workerAdapter(for: provider, profiles: agentProfiles) != nil else {
                 throw EngineError("\(provider.displayName) is not usable: \(agentHealth(provider)?.problem ?? "not found").")

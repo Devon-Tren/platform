@@ -239,7 +239,8 @@ struct LiveGeneralChatTests {
 }
 
 extension Engine {
-    func setAgentsForTesting(_ agents: [AgentHealth]) { status.agents = agents }
+    /// Made-up AIs for a test, kept as they are: no re-check replaces them with what's on this Mac.
+    func setAgentsForTesting(_ agents: [AgentHealth]) { status.agents = agents; agentsRecheckedAt = .distantFuture }
 }
 
 @Suite(.timeLimit(.minutes(1)))

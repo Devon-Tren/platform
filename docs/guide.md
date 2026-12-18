@@ -145,7 +145,9 @@ Platform is not only a dashboard of agents; between your approvals the engine de
   AI resolves them (this doesn't use up a try); if the checks or the re-review fail on top, it is retried like any
   failure (or, with no retries left, waits for you with the concerns) and nothing reaches the branch. A replayed
   change never merges on its review from before the replay: if no AI can read it again because of usage limits,
-  it is verified and reviewed again by itself when one is back; for anything else it waits for you.
+  it is verified and reviewed again by itself when one is back; for anything else it waits for you. Commits you make
+  on the branch while a plan runs are fine: a task that starts builds on them, and one waiting to merge is replayed
+  on them the same way.
 - **Chains don't run one task at a time.** When the one unfinished task a task needs has passed every check, the
   next task starts on top of that work while it is still being reviewed, instead of waiting for its review and
   merge. Its worker is told it builds on work that hasn't merged. It never merges before the task below it: once
@@ -284,7 +286,9 @@ click each. Platform never adds or runs one by itself.
 Every Kimi Code and added-agent run is inside that sandbox, which also keeps SSH and GPG keys, cloud, Docker and
 GitHub logins, the other agents' logins and Platform's own data unreadable.
 
-These are saved in Platform's support folder as `agents.json`. **Look again** re-finds every agent.
+These are saved in Platform's support folder as `agents.json`. **Look again** re-finds every agent. An AI that
+updates itself while Platform runs (Claude Code does) is checked again before Platform calls it unusable for a task,
+a chat or an approval, so it never stays "not usable" until a relaunch.
 
 Claude Code and Codex run without your own setup for them, so nothing in it can reach outside a run's limits:
 Claude Code with `--setting-sources ""` and no MCP servers, Codex with `--ignore-user-config` and `--ignore-rules`.

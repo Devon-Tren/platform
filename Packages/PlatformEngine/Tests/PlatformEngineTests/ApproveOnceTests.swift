@@ -37,6 +37,47 @@ import PlatformKit
         #expect(await engine.proposedPlanForTesting?.assignments == nil)
     }
 
+    /// Claude Code updated itself while Platform ran: for a moment it couldn't start, and the health check said it
+    /// needed a newer version. It says what happened, and the next pick checks it again instead of refusing it until
+    /// a relaunch.
+    @Test func anAIThatUpdatedItselfIsCheckedAgainBeforeItIsRefused() async throws {
+        let repo = try await TempRepo()
+        defer { repo.cleanUp() }
+        let fake = repo.support.deletingLastPathComponent().appendingPathComponent("bin/claude")
+        try FileManager.default.createDirectory(at: fake.deletingLastPathComponent(), withIntermediateDirectories: true)
+        func install(_ interpreter: String) throws {
+            try """
+            #!\(interpreter)
+            case "$1" in
+              --version) echo "2.1.300 (Claude Code)"; exit 0 ;;
+              auth) echo '{"loggedIn": true}'; exit 0 ;;
+            esac
+            exit 0
+            """.write(to: fake, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+        }
+        try install("/nonexistent/sh")   // mid-update: there, but it can't start
+        var config = repo.config(verification: [CommandSpec(id: "check", executable: "/usr/bin/true")])
+        config.executables["claude"] = fake.path
+        let paths = ProjectPaths(supportDirectory: repo.support, projectID: ProjectPaths.projectID(forRepositoryRoot: repo.root))
+        try FileManager.default.createDirectory(at: paths.root, withIntermediateDirectories: true)
+        try AtomicJSON.write(config, to: paths.config)
+        let engine = Engine(supportDirectory: repo.support)
+        try await engine.openRepository(path: repo.root)
+
+        let before = try #require(await engine.agentHealth(.claude))
+        #expect(before.available == false)
+        #expect(before.problem?.contains("Didn't answer `--version`") == true, "\(before.problem ?? "")")
+        #expect(before.problem?.contains("or newer is required") != true)
+
+        try install("/bin/sh")   // the update finished
+        let proposed = plan()
+        await engine.setProposedPlanForTesting(proposed)
+        try await engine.setPlanWorker(proposed.id, taskID: "T1", worker: ModelSelection(provider: .claude))
+        #expect(await engine.agentHealth(.claude)?.available == true)
+        #expect(await engine.proposedPlanForTesting?.assignments?["T1"]?.provider == .claude)
+    }
+
     @Test func aProposedPlanSurvivesRelaunchingUntilItIsDecided() async throws {
         let repo = try await TempRepo()
         defer { repo.cleanUp() }
