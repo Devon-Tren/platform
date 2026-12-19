@@ -52,8 +52,8 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Platform
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: "2"
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Platform listens only while the mic in the composer is on, to type what you say. Speech is recognised on this Mac and never sent anywhere."
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Platform turns what you say into text on this Mac while the composer's mic is on."
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Platform listens on your local network only while Settings › Remote is on, so the iPhones you paired can connect."
@@ -85,8 +85,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.platform.mac.docktile
         PRODUCT_NAME: PlatformDockTile
         WRAPPER_EXTENSION: docktileplugin
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: "2"
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "-"
@@ -126,8 +126,8 @@ targets:
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Platform Remote finds and talks to your Mac on this Wi-Fi."
         INFOPLIST_KEY_NSCameraUsageDescription: "Platform Remote uses the camera only to scan the pairing code your Mac shows."
         INFOPLIST_KEY_UIUserInterfaceStyle: Dark
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: "2"
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "6.0"
         SWIFT_STRICT_CONCURRENCY: complete

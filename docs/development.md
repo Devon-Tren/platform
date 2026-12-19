@@ -74,9 +74,14 @@ The finished app is zipped with a SHA-256 in `.build/release/`. It needs an Appl
 PLATFORM_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" PLATFORM_NOTARY_PROFILE=platform-notary bash scripts/release.sh
 ```
 
-`--publish` then puts the zip and its SHA-256 on a draft GitHub release (`v<version>`, notes generated from the
-commits) for you to check and publish on GitHub; the commit must be pushed, and each version is released once
-(raise `MARKETING_VERSION` in `project.yml`).
+`--publish` then puts the zip and its SHA-256 on a draft GitHub release (`v<version>`) for you to check and publish
+on GitHub. Its notes are that version's section of `CHANGELOG.md` (`## 0.2.0 (date)`), or generated from the commits
+when there is none. The commit must be pushed, and each version is released once: raise `MARKETING_VERSION` and
+`CURRENT_PROJECT_VERSION` in `project.yml` and add the version to `CHANGELOG.md` first.
+
+If Xcode's **+ › Developer ID Application** says only the Account Holder can do it (Xcode can hold on to a team's
+details from before the membership was paid), make the certificate at developer.apple.com › Certificates instead,
+from a certificate signing request whose key is in your login keychain.
 
 `bash scripts/release.sh --check` runs every step that doesn't need Apple, signing ad hoc. It checks the signature,
 the hardened runtime, the entitlements and both architectures, so the pipeline can be tried before you join the

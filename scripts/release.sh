@@ -9,17 +9,18 @@
 #
 # One-time setup (needs an Apple Developer Program membership):
 #   1. A "Developer ID Application" certificate in your login keychain: Xcode → Settings → Accounts → your team →
-#      Manage Certificates → + → Developer ID Application. `security find-identity -v -p codesigning` lists it.
-#   2. Notary credentials kept in your keychain (it asks for an app-specific password from account.apple.com; nothing
-#      is written to this repository):
-#        xcrun notarytool store-credentials platform-notary --apple-id <your Apple ID> --team-id <TEAMID>
+#      Manage Certificates → + → Developer ID Application. `security find-identity -v -p codesigning` lists it. (If
+#      Xcode says only the Account Holder can, make it at developer.apple.com › Certificates from a signing request.)
+#   2. Notary credentials kept in your keychain. Put your own Apple ID and team ID in, without brackets; it then asks
+#      only for an app-specific password from account.apple.com, and nothing is written to this repository:
+#        xcrun notarytool store-credentials platform-notary --apple-id you@example.com --team-id ABCDE12345
 #
 # bash scripts/release.sh --check builds and signs ad hoc and runs every check that doesn't need Apple (signature,
 # hardened runtime, entitlements, both architectures, version), so the pipeline can be tried before the membership.
 # A release is made from a clean, committed tree; --allow-dirty skips that check (never for a real release).
 #
-# --publish also puts the notarized zip and its SHA-256 on a DRAFT GitHub release (tag v<version>, notes generated
-# from the commits) with the gh CLI. A draft is visible only to the repository's collaborators: look it over on
+# --publish also puts the notarized zip and its SHA-256 on a DRAFT GitHub release (tag v<version>, notes from that
+# version's section of CHANGELOG.md, or generated from the commits when it has none) with the gh CLI. A draft is visible only to the repository's collaborators: look it over on
 # GitHub and press Publish there. The commit must already be pushed, and each version is released once (raise
 # MARKETING_VERSION in project.yml for the next one).
 set -euo pipefail
@@ -156,8 +157,20 @@ echo "    SHA-256: $(cut -d' ' -f1 "$zip.sha256")"
 
 if [ "$publish" = 1 ]; then
   step "Making a draft GitHub release v$version"
+  # The notes are this version's section of CHANGELOG.md ("## 0.2.0 (date)" up to the next "## "), if it has one.
+  notes=(--generate-notes)
+  if [ -f CHANGELOG.md ]; then
+    # GitHub shows every line break in release notes, so wrapped lines are joined back into one per paragraph or item.
+    awk -v v="$version" '$1 == "##" { if (on) exit; on = ($2 == v); next } on' CHANGELOG.md \
+      | perl -0pe 's/(\S)[ \t]*\n(?![ \t]*\n|#|- )[ \t]*/$1 /g' >"$out/release-notes.md"
+    if grep -q '[^[:space:]]' "$out/release-notes.md"; then
+      notes=(--notes-file "$out/release-notes.md")
+    else
+      echo "    CHANGELOG.md has no section for $version, so GitHub writes the notes from the commits"
+    fi
+  fi
   url=$(gh release create "v$version" "$zip" "$zip.sha256" --draft --target "$(git rev-parse HEAD)" \
-        --title "Platform $version" --generate-notes)
+        --title "Platform $version" "${notes[@]}")
   echo "    $url"
   echo "    It's a draft: check it on GitHub, then press Publish release."
 fi

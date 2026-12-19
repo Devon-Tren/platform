@@ -6,8 +6,8 @@ describe what you want and an AI drafts a plan. Nothing runs until you approve i
 worktree, your repository's own checks must pass, a different AI reviews the change, and the AI that wrote it fixes what
 the reviewer found. Only then does Platform merge it, locally, with a fast-forward. It never pushes without asking.
 
-[Install](#install) · [Guide](docs/guide.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) ·
-MIT [license](LICENSE)
+[Download](https://github.com/Devon-Tren/platform/releases/latest) · [What's new](CHANGELOG.md) ·
+[Guide](docs/guide.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · MIT [license](LICENSE)
 
 ![A proposed plan: three tasks, each routed to the AI best at that kind of work](docs/images/plan.png)
 
@@ -76,8 +76,10 @@ switch tabs. Each repository reopens with the tabs you left it with.
   the chat bar at the bottom of every file takes "in this file, …" or "make this file for …", and the change comes
   back as a small job.
 - **Your colours.** Settings › Appearance has five schemes (spruce and sea grass by default) or a colour wheel for
-  each of three picks: base, structure and accent, plus contrast. Everything else, the Dock icon too, is worked out
-  from them, and the app repaints as you pick.
+  each of three picks: base, structure and accent, plus contrast. Everything else is worked out from them, the app
+  repaints as you pick, and the Dock icon keeps your colours even while Platform is closed.
+- **Long chats stay easy.** Long messages you paste fold to their start, and when you scroll up a round arrow takes you
+  back to the newest message.
 - **Artifacts beside the chat.** A page, diagram or chart an AI makes opens in a tab next to the conversation, and the
   AI asks what you would change. Mockups of an app show inside an iPhone, iPad, Mac window or browser, like a
   simulator, in any chat (a general chat too), and a revised version replaces the old one in place.
@@ -99,14 +101,17 @@ follow-up plan for anything missing, which also waits for your approval. The [gu
 
 ## Install
 
-1. **Get Platform.** Signed, notarized downloads will be on [Releases](https://github.com/Devon-Tren/platform/releases)
-   from the first release. Until then, build it with one command (needs Xcode with Swift 6):
+1. **Get Platform.** Download the latest `Platform-<version>.zip` from
+   [Releases](https://github.com/Devon-Tren/platform/releases/latest), unzip it and drag **Platform** to Applications.
+   It's signed with a Developer ID and notarized by Apple, so it opens without a warning. macOS 14 or newer, Apple
+   silicon or Intel. Each zip has its SHA-256 beside it.
+
+   Or build it from source with one command (needs Xcode with Swift 6), which installs **Platform** in Applications
+   and opens it:
 
    ```bash
    git clone https://github.com/Devon-Tren/platform.git && cd platform && bash scripts/run.sh
    ```
-
-   That installs **Platform** in Applications and opens it. macOS 14 or newer, Apple silicon or Intel.
 2. **Have at least one agent CLI installed and signed in**, such as [Claude Code](https://docs.anthropic.com/en/docs/claude-code),
    [Codex](https://github.com/openai/codex) (0.173 or newer), Gemini CLI, Kimi Code, Qwen Code, Cursor Agent, OpenCode or
    Goose. Platform uses your own subscriptions and logins and never asks for API keys.
@@ -143,4 +148,5 @@ Use Platform with repositories you trust. [SECURITY.md](SECURITY.md) has the det
   importing from Claude Code or Codex, the iPhone remote, the `platform` command line, GitHub, rich replies, and why
   Platform isn't on the Mac App Store.
 - [Development](docs/development.md): building from source, tests, logs, diagnostics, releases and the code's layout.
+- [Changelog](CHANGELOG.md): what changed in each version.
 - [History](docs/history.md): what was verified when, and how Platform differs from its original spec.
